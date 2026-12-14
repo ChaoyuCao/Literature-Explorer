@@ -8,5 +8,11 @@
   "offline": false,
   "email": "",
   "ncbi_api_key": "",
+  "elsevier_api_key": "",
+  "elsevier_insttoken": "",
+  "scopus_api_key": "",
+  "embase_api_key": "",
+  "s2_api_key": "",
+  "openalex_api_key": "",
   "journal_metrics": null
 }

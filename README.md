@@ -1,66 +1,102 @@
 # Literature Explorer
 
-Search PubMed, Europe PMC, and Crossref, merge duplicate records, and explore the results in an offline HTML report. Literature Explorer includes a Windows desktop interface and a Python command-line interface.
+Search **PubMed**, **Europe PMC**, **Crossref**, **OpenAlex**, **Semantic Scholar**, **Scopus**, and **Embase** — optionally scoped to **top-impact biomedical journals** (Nature, Science, Cell, Nature Methods, Nature Medicine, Immunity, Neuron, NEJM, The Lancet, JAMA, BMJ, and flagship sub-journals) — merge duplicate records, and explore results in a modern macOS/desktop Research Studio, offline HTML reports, or the terminal CLI.
 
-The application collects bibliographic metadata: titles, journals, identifiers, abstracts, authors, publication dates, and other fields supplied by each database. It does not download article PDFs or use AI services. Python 3.11 or newer is required for the Python package; the portable Windows app includes its runtime. The code is licensed under MIT.
+The application collects bibliographic metadata: titles, journals, identifiers, abstracts, authors, publication dates, and other fields supplied by each database. It does not download article PDFs or use AI services. Python 3.11 or newer is required for the Python package; core runtime uses Python's standard library with optional `pywebview` for native macOS `WKWebView` windows. The code is licensed under MIT.
 
 ## Features
 
-- Search one or several databases and create a merged JSON file and HTML explorer automatically.
+- Search across **7 biomedical & scholarly databases**: PubMed, Europe PMC, Crossref, OpenAlex, Semantic Scholar (free, zero paywall), plus Scopus and Embase (using Elsevier API key / institutional token, or seamless Embase/Scopus RIS & CSV import).
+- **Top-Impact Journal Presets**: One-click or CLI filtering (`--journal-preset`, `--journals`) using verified print & electronic ISSNs for **CNS Core** (Nature, Science, Cell), **Nature Portfolio** (Nature Methods, Nature Medicine, Nature Biotechnology, Nature Genetics, Nature Immunology, Nature Neuroscience, etc.), **Science Family**, **Cell Press** (Immunity, Neuron, Cancer Cell, Molecular Cell, Cell Stem Cell, etc.), **Top Clinical Medicine** (NEJM, The Lancet, JAMA, BMJ, Annals of Internal Medicine), or **All Top Biomedical**.
+- **Modern Research Studio UI** (Apple / Zotero 7 / Arc aesthetic): Translucent sidebar, Light/Dark/Auto themes, `⌘K` command palette, Zotero-style split-pane Paper Library with live abstract reader & inline annotation editor, HTML Reports gallery, Citation Lab, and live streaming progress.
+- **Full macOS + Terminal/CLI support**: Native `LiteratureExplorer.app` + `.dmg` build tooling, GitHub Actions macOS builds (`arm64` & `x86_64`), Finder integration, and full reproducible `literature` CLI.
 - Remove duplicates using DOI, PMID, and PMCID; retain original source records and database ranks.
-- Sort and filter papers by journal, supplied impact factor, relevance, year, author, publication type, and review status.
-- View journal/year/type counts, metadata coverage, keywords, authors, citation summaries, and database overlap.
-- Import and export JSON, CSV, RIS, and BibTeX bibliographies.
+- Sort and filter papers by journal, supplied impact factor, relevance, year, author, publication type, and review status in redesigned offline HTML reports (with Light/Dark mode).
+- Import and export JSON, CSV (including Embase & Scopus CSV exports), RIS (including Embase RIS tags), and BibTeX bibliographies.
 - Organize papers with collections, tags, notes, favorites, and review decisions.
 - Save, compare, and merge searches; resume interrupted searches; reuse cached metadata offline.
 - Load an external journal-metric CSV and apply it to saved reports without searching again.
-- Optionally retrieve reference lists into a separate, resumable JSON file.
-- Explore citation links between collected papers and export their network.
-- Discover papers one citation step from selected seeds, following references, citing papers, or both.
+- Optionally retrieve reference lists, resolve publication identities, build in-corpus citation networks, and discover papers one citation step from selected seeds.
 - Compare keyword/MeSH/title-term trends across years and inspect term co-occurrence.
+
+## macOS app & Research Studio
+
+Install from source on macOS with native `WKWebView` window support:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install ".[macos]"
+
+# Launch the macOS Research Studio window:
+literature-gui
+# Or from the terminal CLI:
+literature studio
+
+# Use the terminal CLI directly:
+literature --help
+literature sources
+literature journals --preset nature
+```
+
+To build a standalone macOS **LiteratureExplorer.app**, `.dmg` installer, and standalone `literature` CLI binary locally on your Mac:
+
+```bash
+./scripts/build_macos.sh
+```
+
+Automated macOS (`arm64` Apple Silicon & `x86_64` Intel) builds are also configured in [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml). Classic Tkinter fallback remains available via `literature-gui --tk`.
 
 ## Windows desktop app
 
-The latest distributions are in [releases/0.4.0](releases/0.4.0). Extract the complete Windows ZIP and launch **LiteratureExplorer.exe**. Keep **literature.exe** beside it. No separate Python installation is required.
+Portable Windows distributions are built via `scripts/build_release.py` (see [DISTRIBUTION.md](DISTRIBUTION.md)). Keep `literature.exe` beside `LiteratureExplorer.exe`.
 
-The query field starts empty. Database choices show a filled dot when selected and allow several selections at once. Enter keywords, choose databases and a per-database limit, and click **Search & build report**. The app includes Search, Paper library, and Search history tabs, with progress, Stop, and Resume controls.
+Generated JSON and HTML files are written to the chosen workspace (`~/LiteratureExplorer` by default). Settings and local API keys live inside `<workspace>/.literature/literature-config.json` and are excluded from public exports.
 
-Generated JSON and HTML files are written to the chosen workspace. The default desktop workspace is a `LiteratureExplorer` folder in the user's home directory. Settings are also stored there. The distribution contains no saved settings, paper library, search history, or generated reports. Existing installations may reuse their own local settings.
+## Python installation (macOS, Linux, Windows)
 
-## Python installation
-
-Install from this source directory:
+Install from this source directory (zero third-party runtime dependencies required for CLI + browser Studio):
 
 ```console
-python -m venv .venv
-python -m pip install .
-python -m literature --help
-python -m literature.gui
+python3 -m venv .venv
+python3 -m pip install .
+python3 -m literature --help
+python3 -m literature studio
 ```
 
-Activate the virtual environment before installing, or use its Python executable directly. On Windows the executable is `.venv\Scripts\python.exe`; on Linux/macOS it is `.venv/bin/python`. The installed commands are `literature` and `literature-gui`. Minimal Python installations may need platform-specific Tk support for the desktop interface.
+Add `.[macos]` (or `pywebview`) to open Research Studio inside a native desktop window instead of your default browser.
 
-To install the packaged wheel instead:
+## Search, top-impact journals, and databases
 
 ```console
-python -m pip install releases/0.4.0/mechanosensor_literature-0.4.0-py3-none-any.whl
+# Multi-database search across PubMed, Europe PMC, and OpenAlex
+literature search --sources pubmed europepmc openalex --query "ion channel electrophysiology" --limit 25 --output outputs/search.json
+
+# Search strictly in Nature, Science, and Cell (CNS Core)
+literature search --sources pubmed europepmc openalex --journal-preset cns --query "CRISPR base editing" --limit 50 --output outputs/cns.json
+
+# Search Nature Portfolio (including Nature Methods, Nature Medicine, Nature Biotechnology, etc.)
+literature search --sources pubmed europepmc --journal-preset nature --query "spatial transcriptomics" --limit 50
+
+# Search specific high-impact journals by abbreviation or ISSN
+literature search --sources pubmed crossref --journals "Nat. Methods" "Immunity" "NEJM" --query "single-cell" --limit 30
+
+# Inspect curated top-impact journal presets and ISSNs
+literature journals
+literature journals --preset nature
+
+# Check supported databases and API key status (Scopus, Embase, etc.)
+literature sources
+
+# Search Scopus (requires ELSEVIER_API_KEY or SCOPUS_API_KEY)
+ELSEVIER_API_KEY=your_key literature search --source scopus --journal-preset top-biomedical --query "mechanotransduction" --limit 25
+
+# Search Embase (requires institutional EMBASE_API_KEY / ELSEVIER_API_KEY + ELSEVIER_INSTTOKEN)
+# Or import RIS/CSV exported from Embase web directly:
+literature import embase-export.ris --collection Embase
 ```
 
-The application uses Python's standard library and has no third-party runtime package dependencies.
-
-## Search and generate reports
-
-The following commands are examples, not saved searches or preloaded content:
-
-```console
-python -m literature search --sources pubmed europepmc crossref --query "ion channel electrophysiology" --limit 25 --output outputs/search.json
-python -m literature search --source pubmed --query-file examples/query.example.txt --limit 25 --output outputs/pubmed.json
-python -m literature batch --file examples/batch.example.json
-```
-
-`--limit` applies **per database**. Omit it to retrieve all accessible results, subject to database caps. JSON reports create an HTML explorer automatically. Database field syntax differs: plain keyword text is appropriate for combined searches; PubMed field expressions should be used with PubMed. A query file preserves quoted phrases across Windows shells.
-
-Filters include `--date-from`, `--date-to` (inclusive YYYY-MM-DD), `--author`, `--journal`, and `--article-type`. Crossref searches default to journal articles; `--article-type all` includes other work types. Relevance is a result's database position for that query, not a universal score. Ranks from separate databases are retained separately.
+`--limit` applies **per database**. Omit it to retrieve all accessible results, subject to database caps. JSON reports create an offline HTML explorer automatically. Filters include `--journal-preset`, `--journals`, `--date-from`, `--date-to` (inclusive YYYY-MM-DD), `--author`, `--journal`, and `--article-type`. Crossref searches default to journal articles; `--article-type all` includes other work types.
 
 Sources are searched in the specified order. Later sources fill gaps while keeping original observations and provenance. Citation counts remain separate by provider. Title-only similarities are left for review rather than automatically merged. Partial results survive individual database failures and interruptions.
 

@@ -1,6 +1,7 @@
 """Metadata-only search with auditable database ordering and provenance."""
 import re
 import json
+from .config import SUPPORTED_SOURCES
 from .sources import search_query
 
 
@@ -11,8 +12,8 @@ class Collector:
     def search(self, provider, query, limit=None, sort="relevance", filters=None, resume_id=None):
         if not isinstance(query, str) or not query.strip() or (limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1)):
             raise ValueError("Provide a nonempty query and a positive limit.")
-        if provider not in ("pubmed", "europepmc", "crossref"):
-            raise ValueError("Provider must be pubmed, europepmc, or crossref.")
+        if provider not in SUPPORTED_SOURCES:
+            raise ValueError(f"Provider must be one of: {', '.join(SUPPORTED_SOURCES)}.")
         if sort not in ("relevance", "date"):
             raise ValueError("Sort must be relevance or date.")
         if filters is not None and not isinstance(filters, dict):
@@ -46,6 +47,14 @@ class Collector:
                 iterator = ()
             elif provider == 'crossref':
                 iterator = self.sources.search_crossref(query, limit, sort, checkpoint, filters)
+            elif provider == 'openalex':
+                iterator = self.sources.search_openalex(query, limit, sort, checkpoint, filters)
+            elif provider == 'semanticscholar':
+                iterator = self.sources.search_semanticscholar(query, limit, sort, checkpoint, filters)
+            elif provider == 'scopus':
+                iterator = self.sources.search_scopus(query, limit, sort, checkpoint) if checkpoint else self.sources.search_scopus(query, limit, sort)
+            elif provider == 'embase':
+                iterator = self.sources.search_embase(query, limit, sort, checkpoint) if checkpoint else self.sources.search_embase(query, limit, sort)
             else:
                 method = self.sources.search_pubmed if provider == 'pubmed' else self.sources.search_epmc
                 iterator = method(query, limit, sort, checkpoint) if checkpoint else method(query, limit, sort)
@@ -83,8 +92,8 @@ class Collector:
     def search_many(self, providers, query, limit=None, sort='relevance', filters=None):
         """Continue across provider failures; each database keeps its own saved job."""
         providers = list(dict.fromkeys(providers))
-        if not providers or any(p not in ('pubmed', 'europepmc', 'crossref') for p in providers):
-            raise ValueError('Select supported databases: pubmed, europepmc, crossref.')
+        if not providers or any(p not in SUPPORTED_SOURCES for p in providers):
+            raise ValueError(f"Select supported databases: {', '.join(SUPPORTED_SOURCES)}.")
         if not isinstance(query, str) or not query.strip() or (limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1)):
             raise ValueError('Provide a nonempty query and a positive per-database limit.')
         if sort not in ('relevance', 'date'):
@@ -136,4 +145,3 @@ class Collector:
             except (ValueError, RuntimeError, OSError) as exc:
                 results.append({'id': paper_id, 'status': 'failed', 'error': str(exc)})
         return results
-

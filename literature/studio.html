@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Literature Explorer Studio</title>
+  <meta name="description" content="Multi-database biomedical literature explorer, top-impact journal search, library inspector, and citation lab.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b7a85'/%3E%3Cpath d='M8 24V8a3 3 0 0 1 3-3h13v22H11a3 3 0 0 1 0-6h13' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/studio.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Translucent macOS-style Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+            <circle cx="12" cy="10" r="2.5"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Literature Explorer</div>
+          <div class="brand-sub" id="version-label">v__APP_VERSION__ · Research Studio</div>
+        </div>
+      </div>
+
+      <button class="cmd-trigger" id="open-cmd" type="button">
+        <span class="cmd-trigger-left">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span>Quick jump…</span>
+        </span>
+        <span class="kbd">⌘K</span>
+      </button>
+
+      <div class="nav-group-label">Workspace</div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="search" type="button">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>Search</span>
+          </span>
+        </button>
+        <button class="nav-item" data-view="library" type="button">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <span>Paper Library</span>
+          </span>
+          <span class="nav-badge" id="nav-papers-count">0</span>
+        </button>
+        <button class="nav-item" data-view="reports" type="button">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+            <span>HTML Reports</span>
+          </span>
+          <span class="nav-badge" id="nav-reports-count">0</span>
+        </button>
+        <button class="nav-item" data-view="history" type="button">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span>Search History</span>
+          </span>
+          <span class="nav-badge" id="nav-history-count">0</span>
+        </button>
+        <button class="nav-item" data-view="citation" type="button">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11 15.7 7.1M8.3 13l7.4 3.9"/></svg>
+            <span>Citation Lab</span>
+          </span>
+        </button>
+      </nav>
+
+      <div class="nav-group-label" style="margin-top:10px">Configuration</div>
+      <nav class="nav-list">
+        <button class="nav-item" data-view="settings" type="button">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+            <span>Settings & API Keys</span>
+          </span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="sidebar-footer">
+        <button class="workspace-pill" id="reveal-workspace-btn" type="button" title="Reveal workspace in Finder / Explorer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span class="workspace-pill-text">
+            <span class="workspace-pill-label">Workspace</span>
+            <span class="workspace-pill-path" id="sidebar-workspace">Loading…</span>
+          </span>
+        </button>
+        <div class="theme-row" role="group" aria-label="Appearance">
+          <button class="theme-btn" data-theme-choice="light" type="button">Light</button>
+          <button class="theme-btn" data-theme-choice="dark" type="button">Dark</button>
+          <button class="theme-btn active" data-theme-choice="system" type="button">Auto</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="workspace-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobile-menu-btn" type="button" aria-label="Toggle menu">☰</button>
+          <div>
+            <h1 class="page-title" id="topbar-title">Search</h1>
+            <div class="page-subtitle" id="topbar-subtitle">Query biomedical databases and high-impact journals into one deduplicated report</div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-sm" id="open-latest-report-btn" type="button" disabled>Open latest report</button>
+          <button class="btn btn-sm btn-ghost" id="topbar-finder-btn" type="button">Reveal folder</button>
+        </div>
+      </header>
+
+      <div class="view-container" id="view-container">
+        <!-- SEARCH VIEW -->
+        <section class="view active" id="view-search">
+          <div class="content-max">
+            <div class="surface">
+              <div class="surface-head">
+                <div>
+                  <h2 class="surface-title">Literature Query</h2>
+                  <p class="surface-desc">Use plain keywords for multi-database searches. Database field syntax (e.g. PubMed <code>[tiab]</code>, Scopus <code>TITLE-ABS-KEY</code>) works for single-source runs.</p>
+                </div>
+                <label class="btn btn-sm btn-ghost" style="cursor:pointer">
+                  Load .txt query
+                  <input type="file" id="load-query-file" accept=".txt" class="hidden">
+                </label>
+              </div>
+              <textarea id="search-query" class="query-box" placeholder='e.g. "spatial transcriptomics" AND tumor microenvironment'></textarea>
+              <div class="search-toolbar">
+                <div class="search-controls-inline">
+                  <label class="inline-field">
+                    <span>Limit / DB</span>
+                    <input type="number" id="search-limit" class="input" value="100" min="1" style="width:86px" placeholder="All">
+                  </label>
+                  <label class="inline-field">
+                    <span>Sort</span>
+                    <select id="search-sort" class="select">
+                      <option value="relevance">Relevance</option>
+                      <option value="date">Newest date</option>
+                    </select>
+                  </label>
+                  <label class="checkbox-label"><input type="checkbox" id="search-offline"> Cache only</label>
+                  <label class="checkbox-label"><input type="checkbox" id="search-refs"> Retrieve references</label>
+                  <label class="checkbox-label"><input type="checkbox" id="search-network"> Citation network</label>
+                </div>
+                <button class="btn btn-primary" id="run-search-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <span>Search & Build Report</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Databases -->
+            <div class="surface">
+              <div class="surface-head">
+                <div>
+                  <h2 class="surface-title">Databases</h2>
+                  <p class="surface-desc">Select one or more sources. Results are automatically merged by DOI, PMID, and PMCID while preserving per-database rank and provenance.</p>
+                </div>
+                <button class="btn btn-sm btn-ghost" id="goto-keys-btn" type="button">Configure API keys</button>
+              </div>
+              <div class="db-grid" id="db-grid"></div>
+            </div>
+
+            <!-- Top-Impact Journals -->
+            <div class="surface">
+              <div class="surface-head">
+                <div>
+                  <h2 class="surface-title">Top-Impact Journal Scope</h2>
+                  <p class="surface-desc">Optionally restrict search to flagship journals (Nature, Science, Cell, Nat. Methods, NEJM, Lancet, JAMA, etc.) using verified ISSNs across databases.</p>
+                </div>
+                <button class="btn btn-sm btn-ghost" id="clear-presets-btn" type="button">Clear journal scope</button>
+              </div>
+              <div class="preset-grid" id="preset-grid"></div>
+              <div class="custom-journal-row">
+                <input type="text" id="custom-journal-input" class="input" placeholder="Add specific journal or ISSN (e.g. Nat. Methods, Immunity, NEJM, 1548-7091)">
+                <button class="btn btn-sm" id="add-custom-journal-btn" type="button">Add journal</button>
+              </div>
+              <div class="journal-preview hidden" id="journal-preview"></div>
+            </div>
+
+            <!-- Additional Filters -->
+            <div class="surface">
+              <div class="surface-head" style="margin-bottom:0">
+                <div>
+                  <h2 class="surface-title">Date, Author & Metadata Filters</h2>
+                  <p class="surface-desc" id="metrics-inline-status">Checking journal-metric CSV…</p>
+                </div>
+                <button class="btn btn-sm" id="toggle-filters-btn" type="button">Show filters</button>
+              </div>
+              <div class="filters-grid hidden" id="advanced-filters">
+                <div>
+                  <label class="field-label" for="filter-date-from">From date (YYYY-MM-DD)</label>
+                  <input type="text" id="filter-date-from" class="input" placeholder="2020-01-01">
+                </div>
+                <div>
+                  <label class="field-label" for="filter-date-to">To date (YYYY-MM-DD)</label>
+                  <input type="text" id="filter-date-to" class="input" placeholder="2026-12-31">
+                </div>
+                <div>
+                  <label class="field-label" for="filter-author">Author</label>
+                  <input type="text" id="filter-author" class="input" placeholder="e.g. Zhang">
+                </div>
+                <div>
+                  <label class="field-label" for="filter-journal">Free-text journal</label>
+                  <input type="text" id="filter-journal" class="input" placeholder="e.g. Cell Reports">
+                </div>
+                <div>
+                  <label class="field-label" for="filter-type">Publication type</label>
+                  <input type="text" id="filter-type" class="input" placeholder="e.g. review, journal-article">
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAPER LIBRARY (Split-Pane Inspector) -->
+        <section class="view fill-view" id="view-library">
+          <div class="library-toolbar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="search" id="lib-search" class="input" placeholder="Filter library by title or abstract…">
+            </div>
+            <select id="lib-status-filter" class="select" style="width:136px">
+              <option value="">All statuses</option>
+              <option value="unreviewed">Unreviewed</option>
+              <option value="included">Included</option>
+              <option value="uncertain">Uncertain</option>
+              <option value="excluded">Excluded</option>
+            </select>
+            <select id="lib-tag-filter" class="select" style="width:130px">
+              <option value="">All tags</option>
+            </select>
+            <label class="checkbox-label"><input type="checkbox" id="lib-fav-filter"> Favorites</label>
+            <label class="btn btn-sm" style="cursor:pointer">
+              Import RIS / CSV / Bib
+              <input type="file" id="import-bib-file" accept=".ris,.csv,.bib,.bibtex,.json" class="hidden">
+            </label>
+            <button class="btn btn-sm btn-primary" id="lib-report-selected-btn" type="button" disabled>Report selected</button>
+          </div>
+          <div class="library-split">
+            <div class="library-list-pane" id="library-list"></div>
+            <aside class="inspector-pane" id="library-inspector">
+              <div class="inspector-empty">
+                <p style="font-weight:600;color:var(--ink-secondary);margin-bottom:4px">Select a paper to inspect</p>
+                <p style="margin:0;font-size:12.5px">View formatted abstracts, DOI/PMID links, and edit notes, tags, or review decisions directly in your catalogue.</p>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- HTML REPORTS GALLERY -->
+        <section class="view" id="view-reports">
+          <div class="content-max">
+            <div class="surface" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+              <div>
+                <h2 class="surface-title">Generated Offline Explorers</h2>
+                <p class="surface-desc">Every search creates a standalone HTML dashboard and reproducible JSON snapshot inside your workspace <code>outputs/</code> folder.</p>
+              </div>
+              <button class="btn btn-sm" id="refresh-reports-btn" type="button">Refresh</button>
+            </div>
+            <div class="reports-grid" id="reports-grid"></div>
+          </div>
+        </section>
+
+        <!-- SEARCH HISTORY -->
+        <section class="view" id="view-history">
+          <div class="content-max">
+            <div class="surface" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+              <div>
+                <h2 class="surface-title">Saved Database Searches</h2>
+                <p class="surface-desc">Select multiple rows to merge & deduplicate across databases, or resume an interrupted search from its saved checkpoint.</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-sm" id="history-refresh-btn" type="button">Refresh</button>
+                <button class="btn btn-sm" id="history-resume-btn" type="button" disabled>Resume selected</button>
+                <button class="btn btn-sm btn-primary" id="history-merge-btn" type="button" disabled>Merge & build report</button>
+              </div>
+            </div>
+            <div class="data-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px"></th>
+                    <th style="width:58px">ID</th>
+                    <th style="width:130px">Database</th>
+                    <th>Query</th>
+                    <th style="width:110px">Status</th>
+                    <th style="width:105px">Retrieved</th>
+                  </tr>
+                </thead>
+                <tbody id="history-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- CITATION LAB -->
+        <section class="view" id="view-citation">
+          <div class="content-max">
+            <div class="surface">
+              <div class="surface-head">
+                <div>
+                  <h2 class="surface-title">Seed Selection</h2>
+                  <p class="surface-desc">Choose which papers to analyze for reference lists, identifier resolution, in-corpus citation networks, or one-hop citation discovery.</p>
+                </div>
+                <button class="btn btn-sm" id="analysis-resume-btn" type="button" disabled>Resume last analysis</button>
+              </div>
+              <div class="search-controls-inline">
+                <label class="inline-field">
+                  <span>Seed source</span>
+                  <select id="citation-seed-mode" class="select">
+                    <option value="latest">Latest report</option>
+                    <option value="library">Checked library papers</option>
+                    <option value="searches">Checked history searches</option>
+                  </select>
+                </label>
+                <label class="inline-field" id="citation-report-wrap">
+                  <span>Report</span>
+                  <select id="citation-report-select" class="select" style="min-width:220px"></select>
+                </label>
+                <label class="checkbox-label"><input type="checkbox" id="citation-offline"> Cache only</label>
+              </div>
+            </div>
+
+            <div class="lab-grid">
+              <div class="surface">
+                <h3 class="surface-title">1. Retrieve & Resolve References</h3>
+                <p class="surface-desc" style="margin-bottom:14px">Fetch reference observations from Crossref, PubMed XML, and Europe PMC into a separate resumable reference browser. Optionally resolve and enrich identities.</p>
+                <label class="checkbox-label" style="margin-bottom:14px"><input type="checkbox" id="citation-build-net" checked> Build in-corpus citation network</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button class="btn btn-primary" id="btn-retrieve-refs" type="button">Retrieve reference lists</button>
+                  <button class="btn" id="btn-resolve-refs" type="button">Resolve & enrich</button>
+                </div>
+              </div>
+
+              <div class="surface">
+                <h3 class="surface-title">2. One-Hop Citation Discovery</h3>
+                <p class="surface-desc" style="margin-bottom:14px">Expand one explicit citation step (backward references, forward citing papers, or both). Limit applies strictly to newly discovered papers.</p>
+                <div class="search-controls-inline" style="margin-bottom:14px">
+                  <label class="inline-field">
+                    <span>Direction</span>
+                    <select id="discover-direction" class="select">
+                      <option value="references">References</option>
+                      <option value="citations">Citing papers</option>
+                      <option value="both">Both</option>
+                    </select>
+                  </label>
+                  <label class="inline-field">
+                    <span>New-paper limit</span>
+                    <input type="number" id="discover-limit" class="input" value="100" min="1" style="width:86px">
+                  </label>
+                </div>
+                <button class="btn btn-primary" id="btn-discover" type="button">Discover related papers</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SETTINGS & API KEYS -->
+        <section class="view" id="view-settings">
+          <div class="content-max">
+            <div class="surface">
+              <div class="surface-head">
+                <div>
+                  <h2 class="surface-title">Workspace Directory</h2>
+                  <p class="surface-desc">Catalogues, metadata caches, local API settings, and generated HTML/JSON reports live in this folder.</p>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <input type="text" id="settings-workspace" class="input" style="flex:1;min-width:260px">
+                <button class="btn" id="settings-pick-folder" type="button">Browse (Finder)</button>
+                <button class="btn btn-primary" id="settings-save-workspace" type="button">Switch workspace</button>
+              </div>
+            </div>
+
+            <div class="surface">
+              <div class="surface-head">
+                <div>
+                  <h2 class="surface-title">Database API Credentials</h2>
+                  <p class="surface-desc">Stored locally in <code>.literature/literature-config.json</code> (never exported or committed). PubMed, Europe PMC, Crossref, OpenAlex, and Semantic Scholar work without keys; Scopus & Embase require Elsevier credentials.</p>
+                </div>
+                <button class="btn btn-primary btn-sm" id="save-config-btn" type="button">Save credentials</button>
+              </div>
+              <div class="settings-grid">
+                <div>
+                  <label class="field-label" for="cfg-email">Contact email (polite pool for PubMed / Crossref / OpenAlex)</label>
+                  <input type="email" id="cfg-email" class="input" placeholder="researcher@institution.edu">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-ncbi">NCBI API Key (PubMed 10 req/s)</label>
+                  <input type="password" id="cfg-ncbi" class="input" placeholder="Optional">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-elsevier">Elsevier API Key (Scopus / Embase)</label>
+                  <input type="password" id="cfg-elsevier" class="input" placeholder="X-ELS-APIKey from dev.elsevier.com">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-insttoken">Elsevier Institutional Token (Full Abstracts & Embase)</label>
+                  <input type="password" id="cfg-insttoken" class="input" placeholder="X-ELS-Insttoken (optional)">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-scopus">Scopus-specific API Key (overrides Elsevier key)</label>
+                  <input type="password" id="cfg-scopus" class="input" placeholder="Optional">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-embase">Embase-specific API Key (overrides Elsevier key)</label>
+                  <input type="password" id="cfg-embase" class="input" placeholder="Optional">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-s2">Semantic Scholar API Key</label>
+                  <input type="password" id="cfg-s2" class="input" placeholder="Optional higher rate limit">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-openalex">OpenAlex API Key</label>
+                  <input type="password" id="cfg-openalex" class="input" placeholder="Optional">
+                </div>
+              </div>
+              <p class="field-hint">Tip: If you don't have an institutional Embase API key, export RIS or CSV results from Embase web and import them directly in <strong>Paper Library → Import</strong> — Embase Emtree terms, PUIs, and PMIDs are mapped automatically.</p>
+            </div>
+
+            <div class="surface">
+              <div class="surface-head">
+                <div>
+                  <h2 class="surface-title">Journal Impact Factor CSV (External Data)</h2>
+                  <p class="surface-desc" id="settings-metrics-status">No journal-metric CSV loaded.</p>
+                </div>
+                <div style="display:flex;gap:8px">
+                  <label class="btn btn-sm" style="cursor:pointer">
+                    Upload CSV
+                    <input type="file" id="upload-metrics-csv" accept=".csv" class="hidden">
+                  </label>
+                  <button class="btn btn-sm btn-ghost" id="clear-metrics-btn" type="button">Clear</button>
+                </div>
+              </div>
+              <p class="field-hint" style="margin-top:0">Required columns: <code>journal</code>, <code>impact_factor</code>, <code>year</code>, <code>source</code> (optional: <code>issn</code>, <code>aliases</code>, <code>status</code>). Real JCR tables are kept local and excluded from public exports.</p>
+            </div>
+
+            <div class="surface">
+              <h2 class="surface-title">Terminal / CLI Interface</h2>
+              <p class="surface-desc">Every Studio action runs through the reproducible CLI engine. Use the terminal directly for scripts, pipelines, or batch runs:</p>
+              <pre style="margin:12px 0 0;padding:12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);font-family:var(--font-mono);font-size:12px;overflow-x:auto">literature search --sources pubmed europepmc openalex --journal-preset cns --query "CRISPR base editing" --limit 50
+literature journals --preset nature
+literature sources
+literature studio</pre>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Bottom Live Activity Dock -->
+      <footer class="activity-dock" id="activity-dock">
+        <div class="activity-row">
+          <div class="activity-status">
+            <span class="status-dot" id="activity-dot"></span>
+            <span id="activity-text">Ready</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button class="btn btn-sm btn-ghost" id="toggle-log-btn" type="button">Show log</button>
+            <button class="btn btn-sm btn-danger hidden" id="cancel-job-btn" type="button">Stop</button>
+          </div>
+        </div>
+        <div id="stage-progress-wrap" class="hidden"></div>
+        <div class="activity-log hidden" id="activity-log"></div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Command Palette (⌘K) -->
+  <div class="modal-backdrop" id="cmd-backdrop" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="cmd-modal">
+      <input type="text" id="cmd-input" class="cmd-input" placeholder="Jump to view, apply top-impact journal preset, or switch theme…">
+      <div class="cmd-results" id="cmd-results"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script>window.__STUDIO_TOKEN__ = "__STUDIO_TOKEN__";</script>
+  <script src="/studio.js"></script>
+</body>
+</html>

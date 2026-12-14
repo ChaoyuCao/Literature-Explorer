@@ -23,6 +23,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', default='dist')
     parser.add_argument('--skip-windows', action='store_true')
+    parser.add_argument('--skip-macos', action='store_true')
     parser.add_argument('--journal-metrics', help='Explicitly include this external CSV and its provenance file beside the portable executables')
     args = parser.parse_args()
     from literature import __version__
@@ -49,23 +50,25 @@ def main():
             shutil.copy2(provenance, target)
             metric_artifacts.append(target)
         artifacts.extend(metric_artifacts)
-    if not args.skip_windows:
-        if os.name != 'nt' or platform.machine().lower() not in ('amd64', 'x86_64'):
+    asset_flags = []
+    sep = ';' if os.name == 'nt' else ':'
+    for asset in ('dashboard.html', 'explorer.js', 'studio.html', 'studio.css', 'studio.js'):
+        asset_flags.extend(['--add-data', f"{ROOT / 'literature' / asset}{sep}literature"])
+    if not args.skip_windows and os.name == 'nt':
+        if platform.machine().lower() not in ('amd64', 'x86_64'):
             raise RuntimeError('The Windows x64 executable requires Windows x64. Use --skip-windows for Python artifacts only.')
         work = ROOT / 'build' / 'release'
         work.mkdir(parents=True, exist_ok=True)
         run('-m', 'PyInstaller', '--noconfirm', '--onefile', '--console', '--noupx',
             '--name', 'literature', '--paths', ROOT, '--distpath', output,
             '--workpath', work / 'pyinstaller', '--specpath', work,
-            '--add-data', str(ROOT / 'literature/dashboard.html') + ':literature',
-            '--add-data', str(ROOT / 'literature/explorer.js') + ':literature',
+            *asset_flags,
             ROOT / 'scripts/release_entry.py')
         executable = output / 'literature.exe'
         run('-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx',
             '--name', 'LiteratureExplorer', '--paths', ROOT, '--distpath', output,
             '--workpath', work / 'pyinstaller-gui', '--specpath', work,
-            '--add-data', str(ROOT / 'literature/dashboard.html') + ':literature',
-            '--add-data', str(ROOT / 'literature/explorer.js') + ':literature',
+            *asset_flags,
             ROOT / 'scripts/gui_entry.py')
         desktop = output / 'LiteratureExplorer.exe'
         stage = work / 'portable'
@@ -103,6 +106,14 @@ def main():
                 if path.is_file():
                     archive.write(path, path.name)
         artifacts.extend([executable, desktop, portable])
+    elif not args.skip_windows and sys.platform != 'darwin':
+        raise RuntimeError('The Windows x64 executable requires Windows x64. Use --skip-windows for Python artifacts only.')
+    if not args.skip_macos and sys.platform == 'darwin':
+        subprocess.run(['bash', str(ROOT / 'scripts/build_macos.sh'), str(output)], cwd=ROOT, check=True)
+        for pattern in ('*.dmg', '*.zip', 'literature'):
+            for found in sorted(output.glob(pattern)):
+                if found.is_file() and found not in artifacts:
+                    artifacts.append(found)
     inventory = {d.metadata['Name']: d.version for d in importlib.metadata.distributions()}
     build_versions = output / 'build-environment.txt'
     build_versions.write_text('\n'.join(f'{name}=={version}' for name,version in sorted(inventory.items(), key=lambda pair: pair[0].casefold())) + '\n', encoding='utf-8')

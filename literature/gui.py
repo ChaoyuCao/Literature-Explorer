@@ -17,7 +17,15 @@ from .progress import parse_progress
 from .reports import discover_metrics, enrich_report, load_metrics, write_report
 from .sources import search_query
 
-DATABASES = {'pubmed': 'PubMed', 'europepmc': 'Europe PMC', 'crossref': 'Crossref'}
+DATABASES = {
+    'pubmed': 'PubMed',
+    'europepmc': 'Europe PMC',
+    'crossref': 'Crossref',
+    'openalex': 'OpenAlex',
+    'semanticscholar': 'Semantic Scholar',
+    'scopus': 'Scopus',
+    'embase': 'Embase',
+}
 
 
 def enable_dpi_awareness():
@@ -48,9 +56,14 @@ def search_arguments(query, sources, limit, sort, filters, output, metrics='', r
     arguments = ['search', '--sources', *sources, '--query', query, '--sort', sort, '--output', str(output)]
     if value is not None:
         arguments.extend(['--limit', str(value)])
-    for key, text in filters.items():
-        if text.strip():
-            arguments.extend(['--' + key.replace('_', '-'), text.strip()])
+    for key, val in (filters or {}).items():
+        if key in ('journal_preset', 'journals'):
+            items = [val] if isinstance(val, str) else list(val or [])
+            items = [str(item).strip() for item in items if str(item).strip()]
+            if items:
+                arguments.extend(['--' + key.replace('_', '-'), *items])
+        elif isinstance(val, str) and val.strip():
+            arguments.extend(['--' + key.replace('_', '-'), val.strip()])
     if metrics.strip():
         if not Path(metrics).is_file():
             raise ValueError('Choose an existing journal-metric CSV, or leave it blank.')
@@ -76,9 +89,11 @@ def metric_summary(path):
 
 def engine_command():
     if getattr(sys, 'frozen', False):
-        executable = Path(sys.executable).with_name('literature.exe')
+        exe_name = 'literature.exe' if os.name == 'nt' else 'literature'
+        executable = Path(sys.executable).with_name(exe_name)
         if not executable.is_file():
-            raise RuntimeError('Keep literature.exe beside LiteratureExplorer.exe. Extract the complete portable ZIP.')
+            hint = 'Keep literature.exe beside LiteratureExplorer.exe.' if os.name == 'nt' else 'Keep the literature CLI binary inside the app bundle or beside LiteratureExplorer.'
+            raise RuntimeError(hint)
         return [str(executable)]
     python = Path(sys.executable)
     if python.name.lower() == 'pythonw.exe':
@@ -725,7 +740,9 @@ class DesktopApp:
     def open_workspace(self):
         path = Path(self.workspace.get()).expanduser().resolve()
         path.mkdir(parents=True, exist_ok=True)
-        if os.name == 'nt':
+        if sys.platform == 'darwin':
+            subprocess.Popen(['open', str(path)])
+        elif os.name == 'nt':
             os.startfile(path)
         else:
             webbrowser.open(path.as_uri())
@@ -809,11 +826,23 @@ class DesktopApp:
         text.configure(state='disabled')
 
 
-def main():
-    enable_dpi_awareness()
-    root = tk.Tk()
-    DesktopApp(root)
-    root.mainloop()
+def main(argv=None):
+    import argparse
+    p = argparse.ArgumentParser(description='Launch Literature Explorer Desktop Studio.')
+    p.add_argument('--tk', action='store_true', help='Launch the classic Tkinter interface instead of Research Studio')
+    p.add_argument('--browser', action='store_true', help='Open Research Studio in the default browser')
+    p.add_argument('--workspace', help='Workspace directory')
+    p.add_argument('--port', type=int, default=0, help='Local HTTP port (0 = auto)')
+    p.add_argument('--no-open', action='store_true', help='Start local studio server without opening a window')
+    args, _ = p.parse_known_args(argv)
+    if args.tk:
+        enable_dpi_awareness()
+        root = tk.Tk()
+        DesktopApp(root)
+        root.mainloop()
+        return
+    from .studio import launch_studio
+    launch_studio(workspace=args.workspace, port=args.port, use_browser=args.browser, open_ui=not args.no_open)
 
 
 if __name__ == '__main__':

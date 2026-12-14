@@ -29,18 +29,32 @@ Searches create writable catalogue/cache and report directories outside the exec
 
 ## Build locally
 
+### macOS (`LiteratureExplorer.app`, `.dmg`, and `literature` CLI)
+
+Run on macOS (Apple Silicon `arm64` or Intel `x86_64`) with Python 3.11+:
+
+```bash
+./scripts/build_macos.sh
+```
+
+This runs the unit tests, generates `LiteratureExplorer.icns`, bundles the standalone `literature` CLI binary and `LiteratureExplorer.app` (with native `WKWebView` via `pywebview` and embedded `literature` CLI), creates `install-cli.sh`, and writes `LiteratureExplorer-<version>-macos-<arch>.dmg`, `.zip`, and `SHA256SUMS.txt`.
+
+Automated macOS builds also run in GitHub Actions via `.github/workflows/build-macos.yml`.
+
+### Windows & Python packages
+
 Use a Python environment with the release tools installed. On Windows:
 
 ```powershell
 python -m venv .venv-build
 .venv-build\Scripts\python -m pip install -r requirements-release.txt
 .venv-build\Scripts\python -m unittest discover -s tests
-.venv-build\Scripts\python -m scripts.build_release --output-dir dist/0.4.0
-.venv-build\Scripts\python -m scripts.verify_release --dist dist/0.4.0
-.venv-build\Scripts\python -m scripts.smoke_desktop --engine dist/0.4.0/literature.exe
+.venv-build\Scripts\python -m scripts.build_release --output-dir dist/0.5.0
+.venv-build\Scripts\python -m scripts.verify_release --dist dist/0.5.0
+.venv-build\Scripts\python -m scripts.smoke_desktop --engine dist/0.5.0/literature.exe
 ```
 
-On non-Windows systems use `--skip-windows` with the build command. The build creates a source archive, builds the wheel from that archive, checks package metadata, bundles the application with PyInstaller, and writes checksums. Build outputs and intermediates stay in ignored `dist/` and `build/` folders.
+On Linux use `--skip-windows --skip-macos` with `scripts.build_release` to build the pure-Python wheel and source archive. The build creates a source archive, builds the wheel from that archive, checks package metadata, bundles platform executables with PyInstaller when on that OS, and writes checksums. Build outputs and intermediates stay in ignored `dist/` and `build/` folders.
 
 Real journal data is excluded by default. `--journal-metrics PATH` explicitly adds a selected external CSV to a private portable build. Keep that separate from a public export unless you intend to distribute the reference data. The public exporter rejects release archives containing real journal-metric tables.
 

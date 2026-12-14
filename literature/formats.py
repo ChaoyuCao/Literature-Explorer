@@ -57,19 +57,35 @@ def normalize_record(record):
 def read_ris(text):
     records, fields, last = [], None, None
     mapping = {'TI': 'title', 'T1': 'title', 'AB': 'abstract', 'N2': 'abstract', 'JO': 'journal',
-               'JF': 'journal', 'T2': 'journal', 'DO': 'doi', 'VL': 'volume', 'IS': 'issue', 'UR': 'article_url', 'PB': 'publisher'}
+               'JF': 'journal', 'T2': 'journal', 'JA': 'journal_abbreviation', 'DO': 'doi', 'DI': 'doi',
+               'VL': 'volume', 'IS': 'issue', 'UR': 'article_url', 'L2': 'article_url', 'PB': 'publisher'}
     def finish():
-        out = {target: '\n'.join(fields[tag]) for tag,target in mapping.items() if tag in fields}
+        out = {}
+        for tag, target in mapping.items():
+            if tag in fields and target not in out:
+                out[target] = '\n'.join(fields[tag])
         out['author_list'] = fields.get('AU') or fields.get('A1') or []
-        out['keywords'], out['issns'] = fields.get('KW', []), fields.get('SN', [])
+        out['keywords'] = fields.get('KW', [])
+        raw_issns = []
+        for sn in fields.get('SN', []):
+            found = re.findall(r'\d{4}-?\d{3}[\dXx]', sn)
+            raw_issns.extend(found if found else ([sn.strip()] if sn.strip() else []))
+        out['issns'] = list(dict.fromkeys(raw_issns))
         out['year'] = (fields.get('PY') or fields.get('Y1') or [''])[0][:4]
         out['publication_types'] = fields.get('TY', [])
         out['pages'] = '-'.join(filter(None, [(fields.get('SP') or [''])[0], (fields.get('EP') or [''])[0]]))
         for value in fields.get('AN', []):
-            if value.startswith('PMID:'):
-                out['pmid'] = value[5:]
-            elif value.startswith('PMCID:'):
-                out['pmcid'] = value[6:]
+            cleaned = value.strip()
+            if cleaned.upper().startswith('PMID:'):
+                out['pmid'] = cleaned[5:].strip()
+            elif cleaned.upper().startswith('PMCID:'):
+                out['pmcid'] = cleaned[6:].strip()
+            elif 'DB' in fields and any('embase' in d.lower() for d in fields['DB']):
+                out['source'] = 'embase'
+                out['source_id'] = cleaned
+        for value in fields.get('PM', []):
+            if value.strip().isdigit() and not out.get('pmid'):
+                out['pmid'] = value.strip()
         records.append(out)
     for line in text.splitlines():
         match = re.match(r'^([A-Z0-9]{2})\s{2}-\s?(.*)$', line)
@@ -262,6 +278,80 @@ def decode_tex(value):
     return re.sub(r'\\textbackslash\{\}|\\[{}%&_#]', lambda m: '\\' if m[0] == '\\textbackslash{}' else m[0][1], value)
 
 
+EXTERNAL_CSV_MAP = {
+    # Embase & Scopus common headers
+    'title': 'title',
+    'article title': 'title',
+    'authors': 'authors',
+    'author names': 'authors',
+    'source': 'journal',
+    'source title': 'journal',
+    'journal': 'journal',
+    'abbreviated source title': 'journal_abbreviation',
+    'year': 'year',
+    'publication year': 'year',
+    'abstract': 'abstract',
+    'doi': 'doi',
+    'issn': 'issns',
+    'pubmed id': 'pmid',
+    'medline pmid': 'pmid',
+    'pmid': 'pmid',
+    'volume': 'volume',
+    'issue': 'issue',
+    'cited by': 'citation_count',
+    'publisher': 'publisher',
+    'link': 'article_url',
+    'full text link': 'article_url',
+    'document type': 'publication_types',
+    'publication type': 'publication_types',
+    'eid': 'source_id',
+    'pui': 'source_id',
+}
+
+
+def _normalize_csv_row(row):
+    """Map Embase/Scopus CSV headers into standard schema when present."""
+    lower = {k.strip().lower(): k for k in row if isinstance(k, str)}
+    is_external = any(h in lower for h in ('source title', 'author names', 'emtree drug index terms', 'emtree medical index terms', 'cited by', 'medline pmid', 'pui', 'eid'))
+    if not is_external:
+        return row
+    mapped = {}
+    for src_lower, orig_key in lower.items():
+        val = (row.get(orig_key) or '').strip() if isinstance(row.get(orig_key), str) else row.get(orig_key)
+        if not val:
+            continue
+        target = EXTERNAL_CSV_MAP.get(src_lower)
+        if target:
+            if target == 'issns':
+                found = re.findall(r'\d{4}-?\d{3}[\dXx]', str(val))
+                mapped['issns'] = found if found else [str(val)]
+            elif target == 'publication_types':
+                mapped['publication_types'] = [x.strip() for x in re.split(r'[;|]', str(val)) if x.strip()]
+            elif target not in mapped:
+                mapped[target] = val
+    kw = []
+    for kname in ('author keywords', 'index keywords', 'emtree drug index terms', 'emtree medical index terms', 'keywords'):
+        orig = lower.get(kname)
+        if orig and row.get(orig):
+            kw.extend(x.strip() for x in re.split(r'[;|]', str(row[orig])) if x.strip())
+    if kw:
+        mapped['keywords'] = list(dict.fromkeys(kw))
+    page_start = (row.get(lower.get('page start', '')) or '').strip()
+    page_end = (row.get(lower.get('page end', '')) or '').strip()
+    if page_start or page_end:
+        mapped['pages'] = '-'.join(filter(None, [page_start, page_end]))
+    if mapped.get('authors') and 'author_list' not in mapped:
+        sep = ';' if ';' in mapped['authors'] else ','
+        mapped['author_list'] = [a.strip() for a in mapped['authors'].split(sep) if a.strip()]
+    if 'pui' in lower or 'emtree drug index terms' in lower or 'emtree medical index terms' in lower:
+        mapped.setdefault('source', 'embase')
+    elif 'eid' in lower or 'cited by' in lower:
+        mapped.setdefault('source', 'scopus')
+        if mapped.get('citation_count') is not None:
+            mapped.setdefault('citation_source', 'Scopus')
+    return mapped
+
+
 def read_records(path, format=None):
     path = Path(path)
     format = format or path.suffix.lstrip('.').lower()
@@ -271,12 +361,15 @@ def read_records(path, format=None):
         rows = data.get('papers') if isinstance(data, dict) and 'papers' in data else [data] if isinstance(data, dict) else data
     elif format == 'csv':
         with path.open(encoding='utf-8-sig', newline='') as handle:
-            rows = list(csv.DictReader(handle))
-        for row in rows:
+            raw_rows = list(csv.DictReader(handle))
+        rows = []
+        for row in raw_rows:
+            row = _normalize_csv_row(row)
             for key in list(row):
                 value = row[key]
-                if key in STRUCTURED and value and value[:1] in ('[', '{'):
+                if key in STRUCTURED and isinstance(value, str) and value and value[:1] in ('[', '{'):
                     row[key] = json.loads(value)
+            rows.append(row)
     elif format == 'ris':
         rows = read_ris(text)
     elif format in ('bib', 'bibtex'):

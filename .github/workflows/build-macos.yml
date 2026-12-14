@@ -1,0 +1,96 @@
+name: Build macOS & Python Releases
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests
+      - name: Build Python wheel and sdist
+        run: |
+          python3 -m pip install -r requirements-release.txt
+          python3 -m scripts.build_release --skip-windows --skip-macos --output-dir dist/python
+      - name: Upload Python package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-packages
+          path: dist/python/
+
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build LiteratureExplorer.app, CLI, and DMG
+        run: |
+          chmod +x scripts/build_macos.sh
+          ./scripts/build_macos.sh dist/macos-${{ matrix.arch }}
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: literature-explorer-macos-${{ matrix.arch }}
+          path: |
+            dist/macos-${{ matrix.arch }}/*.dmg
+            dist/macos-${{ matrix.arch }}/*.zip
+            dist/macos-${{ matrix.arch }}/literature
+            dist/macos-${{ matrix.arch }}/SHA256SUMS.txt
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test-python, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+      - name: Prepare flat release assets
+        run: |
+          mkdir -p release-files
+          for arch in arm64 x86_64; do
+            dir="release-artifacts/literature-explorer-macos-${arch}"
+            if [ -d "$dir" ]; then
+              cp "$dir"/*.dmg "$dir"/*.zip release-files/ 2>/dev/null || true
+              if [ -f "$dir/literature" ]; then
+                cp "$dir/literature" "release-files/literature-macos-${arch}"
+              fi
+              if [ -f "$dir/SHA256SUMS.txt" ]; then
+                cp "$dir/SHA256SUMS.txt" "release-files/SHA256SUMS-macos-${arch}.txt"
+              fi
+            fi
+          done
+          cp release-artifacts/python-packages/*.whl release-artifacts/python-packages/*.tar.gz release-files/ 2>/dev/null || true
+          ls -lh release-files/
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" release-files/* \
+            --repo "${{ github.repository }}" \
+            --title "Literature Explorer ${TAG}" \
+            --generate-notes

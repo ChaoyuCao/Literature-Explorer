@@ -1,8 +1,8 @@
 include README.md DISTRIBUTION.md VALIDATION.md LICENSE
 include literature-config.example.json
 include requirements-release.txt
-recursive-include literature *.py *.html *.js
-recursive-include scripts *.py
+recursive-include literature *.py *.html *.js *.css
+recursive-include scripts *.py *.sh
 recursive-include tests *.py
 recursive-include examples *.json *.txt *.csv
 prune queries

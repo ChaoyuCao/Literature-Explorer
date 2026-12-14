@@ -3,25 +3,50 @@ import json
 from pathlib import Path
 from .references import reference_summary
 
-TEMPLATE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+TEMPLATE = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Literature Explorer · References</title><style>
-body{font:15px system-ui;color:#24364b;background:#f3f6fa;max-width:1300px;margin:24px auto;padding:0 18px}
-section{background:white;border:1px solid #d9e3ed;border-radius:10px;padding:18px;margin:18px 0}
-table{border-collapse:collapse;width:100%}td,th{text-align:left;vertical-align:top;border-bottom:1px solid #d9e3ed;padding:9px}
-th{font-size:13px}button,input,select{font:inherit;padding:7px;margin:5px 8px 5px 0}input{max-width:90%;width:300px}
-a{color:#087f8c}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px} .scroll{overflow:auto} .muted{color:#596b7f}
-</style><h1>References and cited publications</h1><p id="context"></p>
+:root{--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",system-ui,sans-serif;--mono:"SF Mono",ui-monospace,Menlo,monospace;--bg:#f4f5f7;--surface:#ffffff;--subtle:#f7f8fa;--ink:#0f172a;--secondary:#475569;--muted:#64748b;--line:rgba(15,23,42,.09);--line-strong:rgba(15,23,42,.16);--accent:#0b7a85;--accent-soft:rgba(11,122,133,.10);--accent-ink:#fff}
+:root[data-theme="dark"]{--bg:#131519;--surface:#1b1f26;--subtle:#15181e;--ink:#f1f5f9;--secondary:#cbd5e1;--muted:#8b95a5;--line:rgba(255,255,255,.09);--line-strong:rgba(255,255,255,.16);--accent:#26b7c6;--accent-soft:rgba(38,183,198,.15);--accent-ink:#071b1f}
+*{box-sizing:border-box}body{font:14px/1.55 var(--font);color:var(--ink);background:var(--bg);margin:0;-webkit-font-smoothing:antialiased}
+.topbar{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+.topbar-inner{max-width:1320px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.eyebrow{font-size:11px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--accent)}
+main{max-width:1320px;margin:20px auto 40px;padding:0 20px}
+h1{font-size:26px;font-weight:700;letter-spacing:-.03em;margin:0 0 8px}h2{font-size:15.5px;font-weight:650;margin:0 0 12px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:16px 0;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--secondary)}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:10px 12px}
+th{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--subtle)}
+button,input,select{font:inherit;font-size:13px;padding:7.5px 10px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink)}
+button{cursor:pointer;font-weight:500}button:hover:not(:disabled){background:var(--subtle)}button:disabled{opacity:.45;cursor:not-allowed}
+input{min-width:0;width:260px;max-width:100%}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:12.5px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:11.5px;background:var(--subtle);border:1px solid var(--line);padding:10px;border-radius:8px}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px}.muted{color:var(--muted);font-size:12.5px}
+@media(max-width:720px){main{padding:0 14px}section{padding:14px}input,select{width:100%}.controls label{flex:1 1 100%}}
+</style></head><body>
+<header class="topbar"><div class="topbar-inner"><span class="eyebrow">Literature Explorer · Reference Browser</span><button id="theme-toggle" type="button">Dark mode</button></div></header>
+<main>
+<h1>References and cited publications</h1><p id="context" class="muted"></p>
 <p class="muted">Provider observations preserve original evidence. Publication counts consolidate compatible identifiers; further identifier bridging may reduce them. Retrieval completion does not establish bibliography completeness. Article-to-itself links await review and are excluded from expansion and network degrees.</p>
-<section><h2>Coverage</h2><div id="coverage"></div><details><summary>Provider retrieval and pagination</summary><div id="providers" class="scroll"></div></details></section>
-<section><h2>Browse referenced publications</h2><label>Seed paper <select id="seed"><option value="">All selected papers</option></select></label>
+<section><h2>Coverage</h2><div id="coverage"></div><details style="margin-top:10px"><summary>Provider retrieval and pagination</summary><div id="providers" class="scroll" style="margin-top:8px"></div></details></section>
+<section><h2>Browse referenced publications</h2>
+<div class="controls">
+<label>Seed paper <select id="seed"><option value="">All selected papers</option></select></label>
 <label>Search <input id="query" placeholder="Title, author, DOI, PMID or journal"></label>
 <label>Library <select id="membership"><option value="">All</option><option value="existing">Already in library</option><option value="external">Outside library</option></select></label>
-<button id="export-publications">Export publication JSON</button><button id="export-evidence">Export original observations</button>
-<p id="count"></p><div id="publications" class="scroll"></div><button id="more">Show 100 more</button></section>
-<section><h2>Unresolved observations and matches for review</h2><p>No candidate below is silently accepted as a publication identity.</p><div id="review" class="scroll"></div><button id="more-review">Show 100 more</button></section>
-<section><h2>Citation relationships</h2><p>Repeated observations support one citation edge. Self-links are flagged separately; same-author citations to other publications remain valid.</p><div id="relationships" class="scroll"></div></section>
+<button id="export-publications" type="button">Export publication JSON</button><button id="export-evidence" type="button">Export original observations</button>
+</div>
+<p id="count" class="muted"></p><div id="publications" class="scroll"></div><button id="more" type="button" style="margin-top:10px">Show 100 more</button></section>
+<section><h2>Unresolved observations and matches for review</h2><p class="muted">No candidate below is silently accepted as a publication identity.</p><div id="review" class="scroll"></div><button id="more-review" type="button" style="margin-top:10px">Show 100 more</button></section>
+<section><h2>Citation relationships</h2><p class="muted">Repeated observations support one citation edge. Self-links are flagged separately; same-author citations to other publications remain valid.</p><div id="relationships" class="scroll"></div></section>
+</main>
 <script type="application/json" id="data">__DATA__</script><script>
-'use strict';const data=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
+'use strict';
+(function(){const k='literature.report.theme',b=document.getElementById('theme-toggle');function a(m){const r=m||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',r);b.textContent=r==='dark'?'Light mode':'Dark mode';}let s='';try{s=localStorage.getItem(k)||'';}catch{}a(s);b.addEventListener('click',()=>{const n=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';try{localStorage.setItem(k,n);}catch{}a(n);});})();
+const data=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
 let limit=100,reviewLimit=100;
 function node(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text??'Unavailable');return e;}
 function download(name,packet){const url=URL.createObjectURL(new Blob([JSON.stringify(packet,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -42,7 +67,7 @@ for(const id of ['seed','query','membership'])$(id).addEventListener('input',()=
 $('more').onclick=()=>{limit+=100;draw();};$('more-review').onclick=()=>{reviewLimit+=100;draw();};
 $('export-publications').onclick=()=>download('referenced-publications.json',{schema_version:2,kind:'referenced_publications',search_context:data.search_context,search_provenance:data.search_provenance,coverage:data.coverage,selection_note:'Coverage describes the original analysis; publications reflect the current filters.',publications:selected()});
 $('export-evidence').onclick=()=>download('reference-observations.json',{schema_version:2,search_context:data.search_context,observations:observations()});draw();
-</script></html>'''
+</script></body></html>'''
 
 
 def write_reference_report(document, path):

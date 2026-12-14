@@ -7,7 +7,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from . import __version__
-from .sources import doi, epmc_record, pubmed_records, crossref_record
+from .config import SUPPORTED_SOURCES
+from .sources import (crossref_record, doi, embase_record, epmc_record,
+                      openalex_record, pubmed_records, s2_record, scopus_record)
 
 
 def now():
@@ -190,10 +192,10 @@ class Store:
         if not isinstance(specification, dict) or not isinstance(specification.get('query'), str) or not specification['query'].strip():
             raise ValueError('A saved query needs nonempty query text.')
         provider = specification.get('source') or 'pubmed'
-        if provider not in {'pubmed', 'europepmc', 'crossref'} or specification.get('sort', 'relevance') not in {'relevance', 'date'}:
+        if provider not in SUPPORTED_SOURCES or specification.get('sort', 'relevance') not in {'relevance', 'date'}:
             raise ValueError('Unsupported saved query source or sort order.')
         providers = specification.get('sources', [provider])
-        if not isinstance(providers, list) or not providers or any(p not in {'pubmed', 'europepmc', 'crossref'} for p in providers):
+        if not isinstance(providers, list) or not providers or any(p not in SUPPORTED_SOURCES for p in providers):
             raise ValueError('Saved query sources must be a nonempty list of supported databases.')
         limit = specification.get('limit')
         if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
@@ -377,6 +379,14 @@ class Store:
                     records = [epmc_record(r) for r in payload['resultList'].get('result', [])]
                 elif isinstance(payload, dict) and isinstance(payload.get('message'), dict) and 'items' in payload['message']:
                     records = [crossref_record(r) for r in payload['message']['items']]
+                elif isinstance(payload, dict) and 'results' in payload and 'meta' in payload:
+                    records = [openalex_record(r) for r in payload.get('results', [])]
+                elif isinstance(payload, dict) and 'data' in payload and isinstance(payload.get('data'), list):
+                    records = [s2_record(r) for r in payload.get('data', [])]
+                elif isinstance(payload, dict) and 'search-results' in payload:
+                    entries = payload['search-results'].get('entry', [])
+                    parser_fn = embase_record if job['source'] == 'embase' else scopus_record
+                    records = [parser_fn(r) for r in entries if isinstance(r, dict) and not r.get('error')]
                 else:
                     continue
                 for record in records:

@@ -9,11 +9,12 @@ from urllib.parse import quote
 from . import __version__
 from .analysis import compare_searches, merge_searches
 from .collector import Collector
-from .config import DEFAULTS, load_config, public_config
+from .config import DEFAULTS, SUPPORTED_SOURCES, load_config, public_config
 from .formats import import_records, read_records, write_records
 from .http import HTTP
+from .journals import JOURNAL_PRESETS, list_journal_presets, preset_journals
 from .reports import discover_metrics, enrich_report, load_metrics, write_report
-from .sources import Sources
+from .sources import SOURCE_INFO, Sources
 from .store import Store
 from .references import ReferenceRetriever, reference_summary, write_json
 from .research import citation_network, discover
@@ -46,6 +47,10 @@ def report_options(command, config=None):
 def remote_filters(command):
     command.add_argument('--author')
     command.add_argument('--journal')
+    command.add_argument('--journal-preset', nargs='+', choices=list(JOURNAL_PRESETS),
+                         help='Restrict search to curated high-impact journal sets (e.g., cns, nature, science, cell, clinical, top-biomedical)')
+    command.add_argument('--journals', nargs='+',
+                         help='Restrict search to one or more journals by name, abbreviation (e.g., "Nat. Methods"), or ISSN')
     command.add_argument('--article-type', help='Database type; Crossref defaults to journal-article (all includes other works)')
     command.add_argument('--date-from', help='YYYY-MM-DD, inclusive')
     command.add_argument('--date-to', help='YYYY-MM-DD, inclusive')
@@ -67,6 +72,7 @@ def selection_options(command):
 
 def parser(config=None):
     config = config or DEFAULTS
+    source_choices = list(SUPPORTED_SOURCES)
     root = argparse.ArgumentParser(description='Search, organize, analyze and export literature metadata.')
     root.add_argument('--version', action='version', version='literature ' + __version__)
     root.add_argument('--config', help='JSON configuration file')
@@ -78,8 +84,8 @@ def parser(config=None):
     commands = root.add_subparsers(dest='command', required=True)
     search = commands.add_parser('search', help='Search keywords or rerun a saved query')
     databases = search.add_mutually_exclusive_group()
-    databases.add_argument('--source', choices=['pubmed', 'europepmc', 'crossref'])
-    databases.add_argument('--sources', nargs='+', choices=['pubmed', 'europepmc', 'crossref'], help='Search each selected database and write one deduplicated report; limit applies per database')
+    databases.add_argument('--source', choices=source_choices)
+    databases.add_argument('--sources', nargs='+', choices=source_choices, help='Search each selected database and write one deduplicated report; limit applies per database')
     query = search.add_mutually_exclusive_group(required=True)
     query.add_argument('--query')
     query.add_argument('--query-file')
@@ -91,7 +97,7 @@ def parser(config=None):
     report_options(search, config)
     batch = commands.add_parser('batch', help='Run queries from a JSON list of search specifications')
     batch.add_argument('--file', required=True)
-    batch.add_argument('--source', choices=['pubmed', 'europepmc', 'crossref'])
+    batch.add_argument('--source', choices=source_choices)
     batch.add_argument('--limit', type=int)
     report_options(batch, config)
     resume = commands.add_parser('resume', help='Resume a failed/interrupted search from its checkpoint')
@@ -128,7 +134,7 @@ def parser(config=None):
         if name == 'discover':
             command.add_argument('--direction', choices=['references', 'citations', 'both'], default='references')
             command.add_argument('--limit', type=int, default=100, help='Maximum unique discovered papers, excluding seeds (default 100)')
-    imported = commands.add_parser('import', help='Import JSON, CSV, BibTeX or RIS bibliographies')
+    imported = commands.add_parser('import', help='Import JSON, CSV, BibTeX or RIS bibliographies (including Embase and Scopus exports)')
     imported.add_argument('file')
     imported.add_argument('--format', choices=['json', 'csv', 'bibtex', 'ris'])
     imported.add_argument('--collection')
@@ -152,7 +158,7 @@ def parser(config=None):
     queries = commands.add_parser('queries', help='List saved queries or save a search specification')
     queries.add_argument('--name')
     queries.add_argument('--query')
-    queries.add_argument('--source', choices=['pubmed', 'europepmc', 'crossref'])
+    queries.add_argument('--source', choices=source_choices)
     queries.add_argument('--limit', type=int)
     queries.add_argument('--sort', choices=['relevance', 'date'], default='relevance')
     queries.add_argument('--delete', action='store_true')
@@ -167,6 +173,15 @@ def parser(config=None):
     cache.add_argument('--clear', action='store_true')
     metrics = commands.add_parser('metrics', help='Validate and install a local metric CSV in the writable state directory')
     metrics.add_argument('--file', required=True)
+    journals_cmd = commands.add_parser('journals', help='List curated high-impact journal presets and ISSNs')
+    journals_cmd.add_argument('--preset', choices=list(JOURNAL_PRESETS), help='Show details for one preset')
+    commands.add_parser('sources', help='List supported literature databases and credential status')
+    for studio_name in ('studio', 'app'):
+        studio_cmd = commands.add_parser(studio_name, help='Launch the Literature Explorer desktop / web studio')
+        studio_cmd.add_argument('--workspace', help='Workspace directory (default: ~/LiteratureExplorer)')
+        studio_cmd.add_argument('--port', type=int, default=0, help='Local HTTP port (0 = auto)')
+        studio_cmd.add_argument('--browser', action='store_true', help='Open in default browser instead of native WebView')
+        studio_cmd.add_argument('--no-open', action='store_true', help='Start local studio server without opening a window')
     return root
 
 
@@ -177,7 +192,7 @@ def selection(args):
 def specification(args, config, store=None):
     saved = store.query(args.saved) if getattr(args, 'saved', None) else {}
     filters = dict(saved.get('filters') or {})
-    filters.update({key: getattr(args, key) for key in ('author', 'journal', 'article_type', 'date_from', 'date_to') if getattr(args, key, None) is not None})
+    filters.update({key: getattr(args, key) for key in ('author', 'journal', 'journal_preset', 'journals', 'article_type', 'date_from', 'date_to') if getattr(args, key, None) is not None})
     query = getattr(args, 'query', None)
     if getattr(args, 'query_file', None):
         query = Path(args.query_file).read_text(encoding='utf-8-sig').strip()
@@ -327,6 +342,27 @@ def main(argv=None):
                 result = {'configuration': str(path.resolve())}
             else:
                 result = public_config({**config, 'state': str(state), 'offline': args.offline})
+        elif args.command == 'journals':
+            if args.preset:
+                entries = preset_journals(args.preset)
+                result = {**JOURNAL_PRESETS[args.preset], 'journal_count': len(entries),
+                          'journals': [{'name': j['name'], 'abbr': j['abbr'], 'issns': list(j['issns'])} for j in entries]}
+            else:
+                result = {'presets': list_journal_presets()}
+        elif args.command == 'sources':
+            items = []
+            for key in SUPPORTED_SOURCES:
+                info = dict(SOURCE_INFO[key])
+                configured = True
+                if info.get('requires_key'):
+                    configured = any(bool(config.get(k)) for k in info.get('required_keys', ()))
+                info['configured'] = configured
+                items.append(info)
+            result = {'sources': items}
+        elif args.command in ('studio', 'app'):
+            from .studio import launch_studio
+            launch_studio(workspace=args.workspace, port=args.port, use_browser=args.browser, open_ui=not args.no_open)
+            return 0
         else:
             store = Store(state / 'catalog.sqlite3')
             def progress(message):
@@ -338,7 +374,14 @@ def main(argv=None):
                 progress = None
             http = HTTP(timeout=config['timeout'], retries=config['retries'], cache_dir=state / 'cache',
                         cache_ttl=-1 if args.refresh else config['cache_ttl'], offline=args.offline,
-                        email=config['email'], ncbi_api_key=config['ncbi_api_key'], progress=progress)
+                        email=config['email'], ncbi_api_key=config['ncbi_api_key'],
+                        elsevier_api_key=config['elsevier_api_key'],
+                        elsevier_insttoken=config['elsevier_insttoken'],
+                        scopus_api_key=config['scopus_api_key'],
+                        embase_api_key=config['embase_api_key'],
+                        s2_api_key=config['s2_api_key'],
+                        openalex_api_key=config['openalex_api_key'],
+                        progress=progress)
             collector = Collector(store, Sources(http), progress)
             args._http, args._progress = http, progress
             if hasattr(args, 'journal_metrics'):

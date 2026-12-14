@@ -152,10 +152,14 @@ function drawTrend() {
     const svg = svgElement('svg', {viewBox: '0 0 800 240', role: 'img', 'aria-label': 'Publication-year trend for ' + selected.term}); svg.style.width = '100%'; svg.style.maxHeight = '260px';
     const values = points.map(([, d]) => share ? 100 * d.share : d.paper_count), max = Math.max(1, ...values);
     const coords = values.map((v, i) => [60 + i * 680 / Math.max(1, values.length - 1), 190 - v * 160 / max]);
-    svg.append(svgElement('line', {x1: 60, y1: 190, x2: 740, y2: 190, stroke: '#94a3b8'}));
-    svg.append(svgElement('polyline', {points: coords.map(p => p.join(',')).join(' '), fill: 'none', stroke: '#087f8c', 'stroke-width': 3}));
-    coords.forEach(([x, y], i) => { const dot = svgElement('circle', {cx: x, cy: y, r: 5, fill: '#087f8c'}); dot.append(svgElement('title', {}, points[i][0] + ': ' + values[i].toFixed(1) + (share ? '%' : ' papers'))); svg.append(dot, svgElement('text', {x, y: 218, 'text-anchor': 'middle', 'font-size': 12}, points[i][0])); });
-    svg.append(svgElement('text', {x: 12, y: 25, 'font-size': 12}, share ? 'Share (%)' : 'Papers')); trendChart.append(svg);
+    for (const gy of [30, 83, 136, 190]) svg.append(svgElement('line', {x1: 60, y1: gy, x2: 740, y2: gy, stroke: 'var(--line-strong)', 'stroke-dasharray': gy === 190 ? 'none' : '3 4'}));
+    if (coords.length > 1) {
+      const areaPts = [[coords[0][0], 190], ...coords, [coords[coords.length - 1][0], 190]].map(p => p.join(',')).join(' ');
+      svg.append(svgElement('polygon', {points: areaPts, fill: 'var(--accent-soft)'}));
+    }
+    svg.append(svgElement('polyline', {points: coords.map(p => p.join(',')).join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'}));
+    coords.forEach(([x, y], i) => { const dot = svgElement('circle', {cx: x, cy: y, r: 4.5, fill: 'var(--accent)', stroke: 'var(--surface)', 'stroke-width': 2}); dot.append(svgElement('title', {}, points[i][0] + ': ' + values[i].toFixed(1) + (share ? '%' : ' papers'))); svg.append(dot, svgElement('text', {x, y: 218, 'text-anchor': 'middle', 'font-size': 11.5, fill: 'var(--muted)'}, points[i][0])); });
+    svg.append(svgElement('text', {x: 12, y: 24, 'font-size': 11.5, fill: 'var(--muted)'}, share ? 'Share (%)' : 'Papers')); trendChart.append(svg);
   } else trendChart.append(element('p', 'No terms available for this source and selection.', 'empty'));
   simpleTable(pairsTable, ['Term 1', 'Term 2', 'Papers containing both'], source.cooccurrence.map(p => [p.left, p.right, p.paper_count]));
 }
@@ -187,15 +191,15 @@ function drawNetwork() {
   networkDrawing.replaceChildren();
   const svg = svgElement('svg', {viewBox: '0 0 800 440', role: 'img', 'aria-label': 'Directed citation network'}); svg.style.width = '100%'; svg.style.maxHeight = '500px';
   const defs = svgElement('defs', {}), marker = svgElement('marker', {id: 'citation-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto'});
-  marker.append(svgElement('path', {d: 'M 0 0 L 10 5 L 0 10 z', fill: '#94a3b8'})); defs.append(marker); svg.append(defs);
+  marker.append(svgElement('path', {d: 'M 0 0 L 10 5 L 0 10 z', fill: 'var(--muted)'})); defs.append(marker); svg.append(defs);
   const positions = new Map(nodes.map((n, i) => { const angle = i * 2 * Math.PI / Math.max(1, nodes.length); return [n.id, [400 + 310 * Math.cos(angle), 220 + 165 * Math.sin(angle)]]; }));
   for (const e of edges) if (visible.has(e.citing) && visible.has(e.cited)) {
     const [x1, y1] = positions.get(e.citing), [x2, y2] = positions.get(e.cited), length = Math.hypot(x2 - x1, y2 - y1) || 1;
-    const line = svgElement('line', {x1, y1, x2: x2 - 13 * (x2 - x1) / length, y2: y2 - 13 * (y2 - y1) / length, stroke: '#94a3b8', 'marker-end': 'url(#citation-arrow)'}); line.append(svgElement('title', {}, e.citing + ' cites ' + e.cited)); svg.append(line);
+    const line = svgElement('line', {x1, y1, x2: x2 - 14 * (x2 - x1) / length, y2: y2 - 14 * (y2 - y1) / length, stroke: 'var(--muted)', 'stroke-opacity': '0.65', 'marker-end': 'url(#citation-arrow)'}); line.append(svgElement('title', {}, e.citing + ' cites ' + e.cited)); svg.append(line);
   }
   for (const n of nodes) {
     const [x, y] = positions.get(n.id), group = svgElement('g', {tabindex: 0, role: 'button', 'aria-label': 'Connections for ' + n.title}); group.style.cursor = 'pointer';
-    group.append(svgElement('circle', {cx: x, cy: y, r: 12, fill: '#087f8c'}), svgElement('text', {x, y: y + 4, 'text-anchor': 'middle', 'font-size': 10, fill: 'white'}, n.id), svgElement('title', {}, n.title + '\nIncoming (displayed network): ' + n.incoming + '; outgoing (displayed network): ' + n.outgoing));
+    group.append(svgElement('circle', {cx: x, cy: y, r: 13, fill: 'var(--accent)', stroke: 'var(--surface)', 'stroke-width': 2}), svgElement('text', {x, y: y + 4, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 600, fill: 'var(--accent-ink)'}, n.id), svgElement('title', {}, n.title + '\nIncoming (displayed network): ' + n.incoming + '; outgoing (displayed network): ' + n.outgoing));
     const select = () => { networkNode.value = String(n.id); drawNetwork(); }; group.addEventListener('click', select); group.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') select(); }); svg.append(group);
   }
   if (edges.length) networkDrawing.append(svg); else networkDrawing.append(element('p', 'No exact citation links between these papers were found. Reference coverage may be incomplete.', 'empty'));

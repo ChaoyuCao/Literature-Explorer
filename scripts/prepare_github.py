@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLIC_FILES = ['README.md', 'DISTRIBUTION.md', 'VALIDATION.md', 'LICENSE', '.gitignore',
                 'MANIFEST.in', 'pyproject.toml', 'requirements-release.txt', 'literature-config.example.json',
                 'examples/query.example.txt', 'examples/batch.example.json', 'examples/journal-metrics.example.csv']
-PUBLIC_FOLDERS = {'literature': {'.py', '.html', '.js'}, 'scripts': {'.py'}, 'tests': {'.py'}}
+PUBLIC_FOLDERS = {'literature': {'.py', '.html', '.js', '.css'}, 'scripts': {'.py', '.sh'}, 'tests': {'.py'}}
 BLOCKED_PARTS = {'.git', '.literature', '.venv', '.venv-build', '__pycache__', 'outputs',
                  'downloads', 'dataset', 'queries', 'skills', 'build', 'tmp', 'dist'}
-TEXT_SUFFIXES = {'.py', '.js', '.html', '.md', '.txt', '.json', '.csv', '.toml', '.in', '.tcl'}
+TEXT_SUFFIXES = {'.py', '.js', '.html', '.css', '.sh', '.yml', '.yaml', '.md', '.txt', '.json', '.csv', '.toml', '.in', '.tcl'}
 
 
 def check_member(name, compiled=False):

@@ -2,53 +2,161 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Literature search explorer</title>
+<title>Literature Explorer · Interactive Search Report</title>
 <style>
-:root{--ink:#183139;--muted:#597076;--line:#dce6e6;--accent:#087f8c;--bg:#f4f8f7}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-main{max-width:1480px;margin:auto;padding:32px}h1{font-size:34px;letter-spacing:-1px;margin:6px 0}h2{font-size:19px;margin:0 0 14px}
-.eyebrow{font-size:12px;font-weight:700;letter-spacing:2px;color:var(--accent)}.muted,small{color:var(--muted)}
-.panel,.card{background:white;border:1px solid var(--line);border-radius:14px;padding:20px}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:24px 0}
-.card strong{display:block;font-size:28px}.filters{display:flex;gap:14px;flex-wrap:wrap;align-items:end;margin-bottom:20px}
-label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}input,select,button{border:1px solid #c5d7d8;border-radius:7px;background:white;color:var(--ink);padding:9px;font:inherit}
-input{min-width:240px}select{max-width:280px}button{cursor:pointer}button.primary{background:var(--accent);color:white;border-color:var(--accent)}
-.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin:16px 0}.chart{max-height:430px;overflow:auto}.bar-row{display:grid;grid-template-columns:minmax(130px,40%) 1fr 90px;align-items:center;gap:10px;margin:9px 0}
-.bar-label{text-align:left;border:0;background:transparent;padding:0;color:var(--accent);font-size:13px}.bar-track{background:#edf4f3;border-radius:4px;height:16px}.bar-fill{height:100%;background:var(--accent);border-radius:4px}.bar-value{text-align:right;font-size:12px}
-.row-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.warning{border-left:4px solid #bc782b;background:#fff8e9;padding:12px 16px;margin:16px 0;border-radius:4px}
-.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:#f5f9f8}td.title{min-width:360px;width:45%}td.journal{min-width:190px}a{color:var(--accent)}summary{cursor:pointer;color:var(--accent);margin-top:8px}details p{white-space:pre-line}ul{padding-left:20px}.pager{display:flex;justify-content:space-between;align-items:center;margin-top:16px}.pill{display:inline-block;padding:2px 7px;background:#edf4f3;border-radius:4px;font-size:12px}.empty{padding:20px;color:var(--muted)}
-@media(max-width:950px){main{padding:16px}.cards{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}h1{font-size:28px}}
+:root{
+  color-scheme:light;
+  --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue",system-ui,sans-serif;
+  --font-mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,Monaco,monospace;
+  --bg:#f4f5f7;--surface:#ffffff;--subtle:#f7f8fa;--hover:rgba(15,23,42,.04);
+  --ink:#0f172a;--secondary:#475569;--muted:#64748b;
+  --line:rgba(15,23,42,.085);--line-strong:rgba(15,23,42,.15);
+  --accent:#0b7a85;--accent-hover:#08656f;--accent-soft:rgba(11,122,133,.10);--accent-ink:#ffffff;
+  --warn-bg:#fef8ec;--warn-line:#d97706;--warn-ink:#92400e;
+  --shadow:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);
+  --radius:14px;--radius-sm:8px;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#131519;--surface:#1b1f26;--subtle:#15181e;--hover:rgba(255,255,255,.05);
+  --ink:#f1f5f9;--secondary:#cbd5e1;--muted:#8b95a5;
+  --line:rgba(255,255,255,.09);--line-strong:rgba(255,255,255,.16);
+  --accent:#26b7c6;--accent-hover:#35c8d7;--accent-soft:rgba(38,183,198,.15);--accent-ink:#071b1f;
+  --warn-bg:rgba(245,158,11,.12);--warn-line:#f59e0b;--warn-ink:#fde68a;
+  --shadow:0 2px 8px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font:14px/1.55 var(--font-sans);-webkit-font-smoothing:antialiased}
+.topbar{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+.topbar-inner{max-width:1440px;margin:auto;padding:12px 28px;display:flex;align-items:center;justify-content:space-between;gap:14px}
+.brand-row{display:flex;align-items:center;gap:10px;min-width:0}
+.brand-icon{width:28px;height:28px;border-radius:7px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex-shrink:0}
+.eyebrow{font-size:11px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--accent)}
+.theme-toggle{border:1px solid var(--line-strong);background:var(--subtle);color:var(--secondary);border-radius:var(--radius-sm);padding:6px 11px;font-size:12.5px;font-weight:500;cursor:pointer}
+.theme-toggle:hover{color:var(--ink);border-color:var(--muted)}
+main{max-width:1440px;margin:auto;padding:24px 28px 44px}
+.hero{margin-bottom:20px}
+h1{font-size:28px;font-weight:700;letter-spacing:-.03em;margin:4px 0 8px;line-height:1.2}
+h2{font-size:15.5px;font-weight:650;letter-spacing:-.015em;margin:0 0 12px}
+#query{margin:0;font-size:14.5px;color:var(--secondary);word-break:break-word}
+.muted,small{color:var(--muted);font-size:12.5px}
+.warning{border:1px solid color-mix(in srgb,var(--warn-line) 30%,transparent);border-left:3px solid var(--warn-line);background:var(--warn-bg);color:var(--warn-ink);padding:11px 15px;margin:14px 0 0;border-radius:var(--radius-sm);font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0}
+.card,.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+.card{padding:15px 18px}
+.card span{display:block;font-size:12px;font-weight:500;color:var(--muted)}
+.card strong{display:block;font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:3px}
+.filters{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:16px}
+label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--secondary)}
+input,select,button,textarea{border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--ink);padding:8px 10px;font:inherit;font-size:13px;transition:border-color .14s ease,box-shadow .14s ease,background .14s ease}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+input{min-width:210px}
+select{max-width:260px}
+button{cursor:pointer;font-weight:500;background:var(--surface)}
+button:hover:not(:disabled){background:var(--subtle);border-color:var(--muted)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
+.grid{display:grid;grid-template-columns:1.65fr 1fr;gap:16px;margin:16px 0}
+.chart{max-height:410px;overflow:auto;padding-right:4px}
+.bar-row{display:grid;grid-template-columns:minmax(120px,42%) 1fr 98px;align-items:center;gap:10px;margin:7px 0}
+.bar-label{text-align:left;border:0;background:transparent;padding:2px 0;color:var(--ink);font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.bar-label{color:var(--accent)}
+button.bar-label:hover{text-decoration:underline;background:transparent}
+.bar-track{background:var(--subtle);border:1px solid var(--line);border-radius:99px;height:11px;overflow:hidden}
+.bar-fill{height:100%;background:var(--accent);border-radius:99px;transition:width .2s ease}
+.bar-value{text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.row-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.row-head h2{margin:0}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:11px 13px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--subtle);font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:var(--hover)}
+td.title{min-width:340px;width:44%}
+td.title>a{font-weight:600;font-size:13.5px;color:var(--ink);text-decoration:none;display:inline-block;margin-bottom:3px}
+td.title>a:hover{color:var(--accent);text-decoration:underline}
+td.journal{min-width:185px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+summary{cursor:pointer;color:var(--accent);font-size:12.5px;font-weight:600;margin-top:7px;user-select:none}
+details p{white-space:pre-line;margin:8px 0 0;padding:10px 12px;border-radius:var(--radius-sm);background:var(--subtle);border:1px solid var(--line);font-size:13px;line-height:1.6;color:var(--ink)}
+ul{padding-left:18px;margin:8px 0 0}
+li{margin:5px 0;color:var(--secondary);font-size:13px}
+.pager{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px}
+.pill{display:inline-block;padding:2px 8px;background:var(--accent-soft);color:var(--accent);border-radius:99px;font-size:11.5px;font-weight:600}
+.empty{padding:24px;color:var(--muted);text-align:center}
+@media(max-width:950px){
+  .topbar-inner{padding:10px 16px}
+  main{padding:16px}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid{grid-template-columns:1fr}
+  h1{font-size:22px}
+  input{min-width:0;width:100%}
+  select{max-width:100%;width:100%}
+  label{flex:1 1 140px}
+}
 </style>
 </head>
-<body><main>
-<div class="eyebrow">RESEARCH / LITERATURE EXPLORER</div>
-<h1>Explore your search</h1><p id="query"></p><div id="status" class="warning"></div>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-row">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><circle cx="12" cy="10" r="2.5"/></svg>
+      </div>
+      <div class="eyebrow">Literature Explorer · Offline Report</div>
+    </div>
+    <button id="theme-toggle" class="theme-toggle" type="button">Dark mode</button>
+  </div>
+</header>
+<main>
+<div class="hero">
+  <h1>Explore your search</h1>
+  <p id="query"></p>
+  <div id="status" class="warning"></div>
+</div>
 <div class="cards" id="cards"></div>
 <div class="panel filters">
-<label>Find in title or abstract<input id="text-filter" type="search" placeholder="Filter these results…"></label>
-<label>Journal<select id="journal-filter"><option value="">All journals</option></select></label>
-<label>Year<select id="year-filter"><option value="">All years</option></select></label>
-<label>Article type<select id="type-filter"><option value="">All types</option></select></label>
-<button id="reset">Reset filters</button><button id="export" class="primary">Export filtered JSON</button>
+  <label>Find in title or abstract<input id="text-filter" type="search" placeholder="Filter these results…"></label>
+  <label>Journal<select id="journal-filter"><option value="">All journals</option></select></label>
+  <label>Year<select id="year-filter"><option value="">All years</option></select></label>
+  <label>Article type<select id="type-filter"><option value="">All types</option></select></label>
+  <button id="reset" type="button">Reset filters</button>
+  <button id="export" class="primary" type="button">Export filtered JSON</button>
 </div>
 <div class="grid">
-<section class="panel"><div class="row-head"><h2>Journals</h2><label>Sort journals<select id="journal-sort"><option value="count">Paper count ↓</option><option value="impact">Impact factor ↓</option><option value="name">Journal name</option></select></label></div>
-<p id="metrics-note" class="muted"></p><div id="journals" class="chart"></div></section>
-<section class="panel"><h2>Publications by year</h2><div id="years" class="chart"></div></section>
+  <section class="panel"><div class="row-head"><h2>Journals</h2><label>Sort journals<select id="journal-sort"><option value="count">Paper count ↓</option><option value="impact">Impact factor ↓</option><option value="name">Journal name</option></select></label></div>
+  <p id="metrics-note" class="muted"></p><div id="journals" class="chart"></div></section>
+  <section class="panel"><h2>Publications by year</h2><div id="years" class="chart"></div></section>
 </div>
-<section class="panel" style="margin:16px 0"><details><summary>Journal impact factors and sources</summary><p class="muted">One row per journal in the current filters. Unknown values remain unavailable.</p><div class="table-wrap"><table><thead><tr><th>Journal</th><th>Papers</th><th>Impact factor</th><th>Metric year</th><th>Source / checked</th><th>Notes</th></tr></thead><tbody id="metric-journals"></tbody></table></div></details></section>
+<section class="panel" style="margin:16px 0"><details><summary>Journal impact factors and sources</summary><p class="muted" style="margin-top:8px">One row per journal in the current filters. Unknown values remain unavailable.</p><div class="table-wrap"><table><thead><tr><th>Journal</th><th>Papers</th><th>Impact factor</th><th>Metric year</th><th>Source / checked</th><th>Notes</th></tr></thead><tbody id="metric-journals"></tbody></table></div></details></section>
 <div class="grid">
-<section class="panel"><h2>Article types</h2><p class="muted">A paper can have more than one type.</p><div id="types" class="chart"></div></section>
-<section class="panel"><h2>Metadata coverage</h2><div id="coverage"></div></section>
+  <section class="panel"><h2>Article types</h2><p class="muted">A paper can have more than one type.</p><div id="types" class="chart"></div></section>
+  <section class="panel"><h2>Metadata coverage</h2><div id="coverage"></div></section>
 </div>
 <section class="panel"><div class="row-head"><h2 id="results-title">Papers</h2><label>Sort papers<select id="paper-sort"><option value="relevance">Database relevance</option><option value="search">Original search order</option><option value="impact">Impact factor ↓</option><option value="journal_count">Journal paper count ↓</option><option value="year">Newest year</option><option value="citations">Citation count ↓</option><option value="title">Title A–Z</option></select></label></div>
 <p id="ranking-note" class="muted"></p>
 <div class="table-wrap"><table><thead><tr><th>Rank</th><th>Paper</th><th>Journal / impact factor</th><th>Year</th><th>Citations</th><th>Identifiers</th></tr></thead><tbody id="papers"></tbody></table></div>
-<div class="pager"><button id="previous">Previous</button><span id="page-label"></span><button id="next">Next</button></div></section>
+<div class="pager"><button id="previous" type="button">Previous</button><span id="page-label" class="muted"></span><button id="next" type="button">Next</button></div></section>
 <section class="panel" style="margin-top:16px"><h2>About these results</h2><ul id="notes"></ul></section>
 </main>
 <script id="report-data" type="application/json">__REPORT_DATA__</script>
 <script>
 'use strict';
+(function(){
+  const key='literature.report.theme';
+  const btn=document.getElementById('theme-toggle');
+  function apply(mode){
+    const resolved=mode||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+    document.documentElement.setAttribute('data-theme',resolved);
+    btn.textContent=resolved==='dark'?'Light mode':'Dark mode';
+  }
+  let saved='';try{saved=localStorage.getItem(key)||'';}catch{}
+  apply(saved);
+  btn.addEventListener('click',()=>{const next=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';try{localStorage.setItem(key,next);}catch{}apply(next);});
+})();
 const report=JSON.parse(document.getElementById('report-data').textContent);
 const $=id=>document.getElementById(id), papers=report.papers, size=25;
 let currentPage=0, filtered=[];
@@ -57,7 +165,7 @@ function option(select,value,text){const node=element('option',text);node.value=
 function countValues(rows,key){const counts=new Map();for(const p of rows){for(const v of (key==='publication_types'?(p[key]||[]):[String(p[key]||'Unknown')]))counts.set(v,(counts.get(v)||0)+1);}return counts;}
 function groupJournals(rows){const groups=new Map();for(const p of rows){const name=p.journal_group||p.journal||'Unknown journal';if(!groups.has(name))groups.set(name,{name,count:0,metric:p.journal_metric,reference:p.journal_metric_reference||p.journal_metric,status:p.journal_metric_status,note:p.journal_metric_note});groups.get(name).count++;}return [...groups.values()];}
 function descending(a,b){const av=Number(a),bv=Number(b),missingA=a===null||a===undefined||a===''||!Number.isFinite(av),missingB=b===null||b===undefined||b===''||!Number.isFinite(bv);if(missingA!==missingB)return missingA?1:-1;return missingA?0:bv-av;}
-function bars(id,rows,onSelect){const target=$(id);target.replaceChildren();if(!rows.length){target.append(element('p','No results match these filters.','empty'));return;}const max=Math.max(...rows.map(x=>x.value),1);for(const row of rows){const node=element('div',undefined,'bar-row'),label=element(onSelect?'button':'span',row.name,'bar-label');if(onSelect)label.addEventListener('click',()=>onSelect(row.name));const track=element('div',undefined,'bar-track'),fill=element('div',undefined,'bar-fill');fill.style.width=(100*row.value/max)+'%';track.append(fill);node.append(label,track,element('span',row.label??String(row.value),'bar-value'));target.append(node);}}
+function bars(id,rows,onSelect){const target=$(id);target.replaceChildren();if(!rows.length){target.append(element('p','No results match these filters.','empty'));return;}const max=Math.max(...rows.map(x=>x.value),1);for(const row of rows){const node=element('div',undefined,'bar-row'),label=element(onSelect?'button':'span',row.name,'bar-label');label.title=row.name;if(onSelect){label.type='button';label.addEventListener('click',()=>onSelect(row.name));}const track=element('div',undefined,'bar-track'),fill=element('div',undefined,'bar-fill');fill.style.width=(100*row.value/max)+'%';track.append(fill);node.append(label,track,element('span',row.label??String(row.value),'bar-value'));target.append(node);}}
 function safeLink(url,label){try{const parsed=new URL(url);if(!['https:','http:'].includes(parsed.protocol)||parsed.username||parsed.password)return element('span',label);const a=element('a',label);a.href=parsed.href;a.target='_blank';a.rel='noopener noreferrer';return a;}catch{return element('span',label);}}
 function metricSource(reference){const node=element('div');if(reference){const labels={publisher:'Publisher-confirmed',public_jcr_mirror:'Public JCR copy',missing_metadata:'Missing journal metadata'};node.append(safeLink(reference.source,labels[reference.source_kind]||'Metric source'));if(reference.retrieved_at)node.append(element('div','Checked '+reference.retrieved_at,'muted'));}else node.append(element('span','No matching metric source','muted'));return node;}
 function filters(){return papers.filter(p=>(!$('journal-filter').value||p.journal_group===$('journal-filter').value)&&(!$('year-filter').value||String(p.year||'Unknown')===$('year-filter').value)&&(!$('type-filter').value||(p.publication_types||[]).includes($('type-filter').value))&&((p.title||'')+' '+(p.abstract||'')).toLocaleLowerCase().includes($('text-filter').value.toLocaleLowerCase()));}
