@@ -20,6 +20,7 @@ WORK_DIR="$ROOT/build/macos-${ARCH}"
 
 echo "==> Building Literature Explorer ${VERSION} for macOS (${ARCH})"
 mkdir -p "$OUT_DIR" "$WORK_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
 VENV_DIR="$WORK_DIR/venv"
 if [[ ! -d "$VENV_DIR" ]]; then
