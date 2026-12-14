@@ -94,9 +94,20 @@ ELSEVIER_API_KEY=your_key literature search --source scopus --journal-preset top
 # Search Embase (requires institutional EMBASE_API_KEY / ELSEVIER_API_KEY + ELSEVIER_INSTTOKEN)
 # Or import RIS/CSV exported from Embase web directly:
 literature import embase-export.ris --collection Embase
+
+# Fetch authorized Open Access PDFs (Europe PMC / OpenAlex / Unpaywall) into workspace pdfs/
+literature fulltext --library --fetch
+
+# Also try official Elsevier ScienceDirect Full-Text API (requires campus/XJTU VPN or Insttoken + Elsevier API key)
+literature fulltext --library --fetch --use-elsevier-api
+
+# Attach a PDF downloaded manually via your university library / VPN
+literature fulltext --attach 1 ~/Downloads/paper.pdf
 ```
 
 `--limit` applies **per database**. Omit it to retrieve all accessible results, subject to database caps. JSON reports create an offline HTML explorer automatically. Filters include `--journal-preset`, `--journals`, `--date-from`, `--date-to` (inclusive YYYY-MM-DD), `--author`, `--journal`, and `--article-type`. Crossref searches default to journal articles; `--article-type all` includes other work types.
+
+**Full-text & institutional access policy**: Literature Explorer downloads only authorized Open Access PDFs (Europe PMC / PMC, OpenAlex, Unpaywall) and optionally uses the official Elsevier ScienceDirect Full-Text API when you have an API key and campus VPN / institutional token. For other subscribed articles, configure **Settings → Institutional Access** (includes a **Xi'an Jiaotong University (XJTU)** preset and custom proxy/WebVPN template) to open articles in your authenticated browser and attach saved PDFs locally. It never bypasses paywalls, CAPTCHAs, or university SSO rules.
 
 Sources are searched in the specified order. Later sources fill gaps while keeping original observations and provenance. Citation counts remain separate by provider. Title-only similarities are left for review rather than automatically merged. Partial results survive individual database failures and interruptions.
 

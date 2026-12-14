@@ -267,7 +267,7 @@ class PracticalFeatures(unittest.TestCase):
         path.write_text(json.dumps({'state': 'state', 'output_dir': 'reports', 'ncbi_api_key': 'secret'}))
         with patch.dict('os.environ', {}, clear=True):
             config = load_config(path)
-        self.assertEqual(Path(config['state']), self.root / 'state')
+        self.assertEqual(Path(config['state']), (self.root / 'state').resolve())
         self.assertEqual(public_config(config)['ncbi_api_key'], '***')
         path.write_text('{"retries": -1}')
         with self.assertRaises(ValueError):

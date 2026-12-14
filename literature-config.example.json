@@ -1,6 +1,7 @@
 {
   "state": ".literature",
   "output_dir": "outputs",
+  "pdf_dir": "pdfs",
   "source": "pubmed",
   "timeout": 30,
   "retries": 2,
@@ -14,5 +15,9 @@
   "embase_api_key": "",
   "s2_api_key": "",
   "openalex_api_key": "",
+  "institution_preset": "",
+  "institution_name": "",
+  "institution_proxy_prefix": "",
+  "institution_search_url": "",
   "journal_metrics": null
 }

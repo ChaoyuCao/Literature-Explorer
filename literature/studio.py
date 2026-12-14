@@ -1,4 +1,5 @@
 """Local Research Studio HTTP server with native macOS WKWebView or browser shell."""
+import base64
 import json
 import mimetypes
 import os
@@ -21,6 +22,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import __version__
 from .config import DEFAULTS, SECRET_KEYS, SUPPORTED_SOURCES, load_config, public_config
 from .formats import import_records, read_records
+from .fulltext import INSTITUTION_PRESETS, PDFStore, institutional_links
 from .gui import metric_summary, rebuild_existing, run_engine, search_arguments
 from .journals import list_journal_presets
 from .reports import discover_metrics
@@ -30,11 +32,11 @@ from .store import Store
 ASSET_DIR = Path(__file__).resolve().parent
 
 
-def open_in_file_manager(path):
-    """Reveal a folder or file in macOS Finder, Windows Explorer, or Linux desktop."""
+def open_in_file_manager(path, reveal=True):
+    """Reveal a folder or file in macOS Finder, or open directly in default app (e.g. Preview)."""
     target = Path(path).expanduser().resolve()
     if sys.platform == 'darwin':
-        if target.is_file():
+        if target.is_file() and reveal:
             subprocess.Popen(['open', '-R', str(target)])
         else:
             subprocess.Popen(['open', str(target)])
@@ -125,6 +127,16 @@ class StudioController:
         path = self.workspace / 'outputs'
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    @property
+    def pdfs_dir(self):
+        path = self.workspace / 'pdfs'
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @property
+    def pdf_store(self):
+        return PDFStore(self.pdfs_dir)
 
     def _discover_latest_report(self):
         if not self.outputs_dir.is_dir():
@@ -221,6 +233,8 @@ class StudioController:
             favorite_count = store.db.execute('SELECT COUNT(*) FROM library_notes WHERE favorite = 1').fetchone()[0]
         finally:
             store.close()
+        pdf_count = len(self.pdf_store.list_entries())
+        cfg = self.effective_config()
         with self._lock:
             return {
                 'version': __version__,
@@ -229,9 +243,15 @@ class StudioController:
                 'workspace': str(self.workspace),
                 'sources': self._sources_status(),
                 'journal_presets': list_journal_presets(),
+                'institution_presets': list(INSTITUTION_PRESETS.values()),
+                'institution': {
+                    'preset': cfg.get('institution_preset', ''),
+                    'name': cfg.get('institution_name', '') or INSTITUTION_PRESETS.get(cfg.get('institution_preset', ''), {}).get('name', ''),
+                },
                 'metrics': self._metrics_info(),
                 'stats': {
                     'papers': paper_count,
+                    'pdfs': pdf_count,
                     'searches': job_count,
                     'reviewed': reviewed_count,
                     'favorites': favorite_count,
@@ -252,6 +272,8 @@ class StudioController:
 
     def list_library(self, params):
         store = self._open_store()
+        cfg = self.effective_config()
+        pdf_store = self.pdf_store
         try:
             year_from = int(params['year_from']) if params.get('year_from') else None
             year_to = int(params['year_to']) if params.get('year_to') else None
@@ -266,6 +288,9 @@ class StudioController:
                 year_from=year_from,
                 year_to=year_to,
             )
+            for p in papers:
+                p['local_pdf'] = pdf_store.find_local(p)
+                p['access_links'] = institutional_links(p, cfg)
             collections = [r[0] for r in store.db.execute('SELECT name FROM collections ORDER BY name')]
             tags = [r[0] for r in store.db.execute('SELECT DISTINCT tag FROM paper_tags ORDER BY tag')]
             return {'papers': papers, 'total': len(papers), 'collections': collections, 'tags': tags}
@@ -274,12 +299,50 @@ class StudioController:
 
     def get_paper(self, paper_id):
         store = self._open_store()
+        cfg = self.effective_config()
         try:
             paper = store.get(int(paper_id))
             paper['library'] = store.annotation(int(paper_id))
+            paper['local_pdf'] = self.pdf_store.find_local(paper)
+            paper['access_links'] = institutional_links(paper, cfg)
             return paper
         finally:
             store.close()
+
+    def attach_paper_pdf(self, paper_id, filename, b64_content):
+        if not b64_content:
+            raise ValueError('Select a PDF file to attach.')
+        try:
+            raw = base64.b64decode(b64_content, validate=True)
+        except (ValueError, TypeError):
+            raise ValueError('Invalid base64 PDF upload.') from None
+        store = self._open_store()
+        try:
+            paper = store.get(int(paper_id))
+        finally:
+            store.close()
+        return self.pdf_store.save_pdf(paper, raw, source='manual_attach', original_filename=filename or None)
+
+    def remove_paper_pdf(self, paper_id):
+        return {'removed': self.pdf_store.remove_pdf(int(paper_id))}
+
+    def start_fulltext_fetch(self, payload):
+        args = ['fulltext', '--fetch', '--pdf-dir', str(self.pdfs_dir)]
+        paper_ids = [str(i) for i in (payload.get('paper_ids') or [])]
+        if paper_ids:
+            args.extend(['--library', '--ids', *paper_ids])
+        elif payload.get('search_id'):
+            args.extend(['--search-id', str(payload['search_id'])])
+        else:
+            args.append('--library')
+        if payload.get('use_elsevier_api'):
+            args.append('--use-elsevier-api')
+        if payload.get('force'):
+            args.append('--force')
+        if payload.get('max_papers'):
+            args.extend(['--max-papers', str(int(payload['max_papers']))])
+        self._launch(args, offline=bool(payload.get('offline')), label='fulltext')
+        return {'started': True}
 
     def annotate_paper(self, paper_id, payload):
         store = self._open_store()
@@ -696,6 +759,13 @@ def make_handler(controller):
                         return
                     mime = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
                     self._send(HTTPStatus.OK, target.read_bytes(), mime + ('; charset=utf-8' if mime.startswith('text/') or mime == 'application/json' else ''))
+                elif path.startswith('/pdfs/'):
+                    name = Path(unquote(path[len('/pdfs/'):])).name
+                    target = (controller.pdfs_dir / name).resolve()
+                    if target.parent != controller.pdfs_dir.resolve() or not target.is_file():
+                        self._send(HTTPStatus.NOT_FOUND, {'error': 'PDF not found.'})
+                        return
+                    self._send(HTTPStatus.OK, target.read_bytes(), 'application/pdf')
                 else:
                     self._send(HTTPStatus.NOT_FOUND, {'error': 'Not found.'})
             except (ValueError, KeyError, OSError) as exc:
@@ -747,15 +817,28 @@ def make_handler(controller):
                         self._send(HTTPStatus.OK, {'picked': None})
                 elif path == '/api/open-path':
                     kind = body.get('kind', 'workspace')
+                    reveal = bool(body.get('reveal', True))
                     if kind == 'report' and body.get('name'):
                         target = controller.outputs_dir / Path(body['name']).name
+                    elif kind == 'pdf' and body.get('name'):
+                        target = controller.pdfs_dir / Path(body['name']).name
+                    elif kind == 'pdfs':
+                        target = controller.pdfs_dir
                     else:
                         target = controller.workspace
-                    open_in_file_manager(target)
+                    open_in_file_manager(target, reveal=reveal)
                     self._send(HTTPStatus.OK, {'opened': str(target)})
                 elif path.startswith('/api/papers/') and path.endswith('/annotate'):
                     pid = path.split('/')[3]
                     self._send(HTTPStatus.OK, controller.annotate_paper(pid, body))
+                elif path.startswith('/api/papers/') and path.endswith('/pdf'):
+                    pid = path.split('/')[3]
+                    self._send(HTTPStatus.OK, controller.attach_paper_pdf(pid, body.get('filename'), body.get('content_base64')))
+                elif path.startswith('/api/papers/') and path.endswith('/pdf/remove'):
+                    pid = path.split('/')[3]
+                    self._send(HTTPStatus.OK, controller.remove_paper_pdf(pid))
+                elif path == '/api/fulltext/fetch':
+                    self._send(HTTPStatus.OK, controller.start_fulltext_fetch(body))
                 elif path == '/api/import':
                     res = controller.import_upload(body.get('filename', 'import.ris'), body.get('content', ''),
                                                    body.get('format'), body.get('collection'))

@@ -310,6 +310,7 @@ function renderLibraryList() {
     const lib = paper.library || {};
     const statusCls = lib.status === 'included' ? 'pill-ok' : lib.status === 'excluded' ? 'pill-danger' : lib.status === 'uncertain' ? 'pill-warn' : 'pill-neutral';
     tags.append(el('span', lib.status || 'unreviewed', 'status-pill ' + statusCls));
+    if (paper.local_pdf) tags.append(el('span', 'PDF', 'status-pill pill-ok'));
     if (lib.favorite) tags.append(el('span', '★ Favorite', 'status-pill pill-warn'));
     if (paper.citation_count !== null && paper.citation_count !== undefined) {
       tags.append(el('span', `${paper.citation_count} cites`, 'status-pill pill-neutral'));
@@ -343,6 +344,18 @@ function safeExternalLink(url, label) {
   }
 }
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      resolve(res.includes(',') ? res.split(',')[1] : res);
+    };
+    reader.onerror = () => reject(new Error('Could not read selected PDF file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 function renderInspector(paper) {
   const pane = $('library-inspector');
   pane.replaceChildren();
@@ -360,12 +373,87 @@ function renderInspector(paper) {
   if (paper.source) badges.append(el('span', paper.source.toUpperCase(), 'status-pill pill-neutral'));
   pane.append(badges);
 
-  const links = el('div', undefined, 'inspector-badges');
-  if (paper.doi) links.append(safeExternalLink('https://doi.org/' + paper.doi, 'DOI: ' + paper.doi));
-  if (paper.pmid) links.append(safeExternalLink('https://pubmed.ncbi.nlm.nih.gov/' + paper.pmid + '/', 'PMID: ' + paper.pmid));
-  if (paper.pmcid) links.append(safeExternalLink('https://pmc.ncbi.nlm.nih.gov/articles/' + paper.pmcid + '/', paper.pmcid));
-  if (!links.childNodes.length && paper.article_url) links.append(safeExternalLink(paper.article_url, 'Open article'));
-  if (links.childNodes.length) pane.append(links);
+  // Full-Text PDF & Institutional Access section
+  const ftSec = el('div', undefined, 'inspector-section');
+  ftSec.append(el('h4', 'Full-Text PDF & Institutional Access'));
+  const pdfActions = el('div', undefined, 'inspector-badges');
+  if (paper.local_pdf) {
+    const kb = Math.max(1, Math.round((paper.local_pdf.bytes || 0) / 1024));
+    pdfActions.append(el('span', `PDF saved (${paper.local_pdf.source} · ${kb} KB)`, 'status-pill pill-ok'));
+    const openWeb = el('a', 'Open PDF', 'btn btn-primary btn-sm');
+    openWeb.href = '/pdfs/' + encodeURIComponent(paper.local_pdf.filename);
+    openWeb.target = '_blank';
+    openWeb.rel = 'noopener';
+    pdfActions.append(openWeb);
+    const previewBtn = el('button', 'Open in Preview', 'btn btn-sm');
+    previewBtn.type = 'button';
+    previewBtn.addEventListener('click', () => apiPost('/api/open-path', { kind: 'pdf', name: paper.local_pdf.filename, reveal: false }).catch((e) => toast(e.message, true)));
+    pdfActions.append(previewBtn);
+    const revealBtn = el('button', 'Reveal', 'btn btn-sm btn-ghost');
+    revealBtn.type = 'button';
+    revealBtn.addEventListener('click', () => apiPost('/api/open-path', { kind: 'pdf', name: paper.local_pdf.filename, reveal: true }).catch((e) => toast(e.message, true)));
+    pdfActions.append(revealBtn);
+    const rmBtn = el('button', 'Remove', 'btn btn-sm btn-ghost');
+    rmBtn.type = 'button';
+    rmBtn.addEventListener('click', async () => {
+      try {
+        await apiPost(`/api/papers/${paper.id}/pdf/remove`);
+        toast('Removed local PDF link.');
+        await loadLibrary();
+        await refreshState();
+      } catch (err) { toast(err.message, true); }
+    });
+    pdfActions.append(rmBtn);
+  } else {
+    const fetchOne = el('button', 'Fetch OA PDF', 'btn btn-primary btn-sm');
+    fetchOne.type = 'button';
+    fetchOne.addEventListener('click', () => {
+      apiPost('/api/fulltext/fetch', {
+        paper_ids: [paper.id],
+        use_elsevier_api: $('lib-elsevier-api').checked,
+      }).then(() => {
+        state.logVisible = true;
+        $('activity-log').classList.remove('hidden');
+        $('toggle-log-btn').textContent = 'Hide log';
+      }).catch((e) => toast(e.message, true));
+    });
+    pdfActions.append(fetchOne);
+
+    const attachLbl = el('label', 'Attach local PDF', 'btn btn-sm');
+    attachLbl.style.cursor = 'pointer';
+    const attachInput = document.createElement('input');
+    attachInput.type = 'file';
+    attachInput.accept = '.pdf,application/pdf';
+    attachInput.className = 'hidden';
+    attachInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const b64 = await fileToBase64(file);
+        await apiPost(`/api/papers/${paper.id}/pdf`, { filename: file.name, content_base64: b64 });
+        toast(`Attached ${file.name}`);
+        await loadLibrary();
+        await refreshState();
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        e.target.value = '';
+      }
+    });
+    attachLbl.append(attachInput);
+    pdfActions.append(attachLbl);
+  }
+  ftSec.append(pdfActions);
+
+  const accessLinks = paper.access_links || [];
+  if (accessLinks.length) {
+    const linksRow = el('div', undefined, 'inspector-badges');
+    for (const item of accessLinks) {
+      linksRow.append(safeExternalLink(item.url, item.label));
+    }
+    ftSec.append(linksRow);
+  }
+  pane.append(ftSec);
 
   // Abstract
   const absSec = el('div', undefined, 'inspector-section');
@@ -545,6 +633,14 @@ function updateHistoryButtons() {
   $('history-resume-btn').disabled = !(oneJob && ['failed', 'interrupted', 'running'].includes(oneJob.status));
 }
 
+function updateInstitutionGuidance(presetId) {
+  const presets = state.data?.institution_presets || [];
+  const found = presets.find((p) => p.id === presetId);
+  if (found && found.guidance) {
+    $('inst-guidance').textContent = found.guidance;
+  }
+}
+
 /* Settings & Config */
 async function loadConfig() {
   try {
@@ -557,6 +653,11 @@ async function loadConfig() {
     $('cfg-embase').value = cfg.embase_api_key || '';
     $('cfg-s2').value = cfg.s2_api_key || '';
     $('cfg-openalex').value = cfg.openalex_api_key || '';
+    $('cfg-inst-preset').value = cfg.institution_preset || '';
+    $('cfg-inst-name').value = cfg.institution_name || '';
+    $('cfg-inst-proxy').value = cfg.institution_proxy_prefix || '';
+    $('cfg-inst-search').value = cfg.institution_search_url || '';
+    updateInstitutionGuidance(cfg.institution_preset || '');
   } catch (err) {
     toast(err.message, true);
   }
@@ -750,6 +851,21 @@ function bindUI() {
   $('lib-report-selected-btn').addEventListener('click', () => {
     apiPost('/api/library/report', { paper_ids: [...state.checkedPapers] }).catch((e) => toast(e.message, true));
   });
+  $('lib-fetch-pdfs-btn').addEventListener('click', () => {
+    const ids = state.checkedPapers.size ? [...state.checkedPapers] : state.papers.map((p) => p.id);
+    if (!ids.length) { toast('No papers to fetch PDFs for.', true); return; }
+    apiPost('/api/fulltext/fetch', {
+      paper_ids: ids,
+      use_elsevier_api: $('lib-elsevier-api').checked,
+    }).then(() => {
+      state.logVisible = true;
+      $('activity-log').classList.remove('hidden');
+      $('toggle-log-btn').textContent = 'Hide log';
+    }).catch((e) => toast(e.message, true));
+  });
+  $('lib-open-pdfs-dir-btn').addEventListener('click', () => {
+    apiPost('/api/open-path', { kind: 'pdfs', reveal: false }).catch((e) => toast(e.message, true));
+  });
   $('import-bib-file').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -811,6 +927,29 @@ function bindUI() {
       toast('Workspace updated.');
       await refreshState();
       await loadReports();
+    } catch (err) { toast(err.message, true); }
+  });
+  $('cfg-inst-preset').addEventListener('change', (e) => {
+    const val = e.target.value;
+    updateInstitutionGuidance(val);
+    if (val === 'xjtu' && !$('cfg-inst-name').value.trim()) {
+      $('cfg-inst-name').value = "Xi'an Jiaotong University (XJTU)";
+    }
+    if (val === 'xjtu' && !$('cfg-inst-search').value.trim()) {
+      $('cfg-inst-search').value = 'https://www.lib.xjtu.edu.cn/';
+    }
+  });
+  $('save-inst-btn').addEventListener('click', async () => {
+    try {
+      await apiPost('/api/config', {
+        institution_preset: $('cfg-inst-preset').value,
+        institution_name: $('cfg-inst-name').value.trim(),
+        institution_proxy_prefix: $('cfg-inst-proxy').value.trim(),
+        institution_search_url: $('cfg-inst-search').value.trim(),
+      });
+      toast('Institutional access settings saved.');
+      await refreshState();
+      if (state.activeView === 'library') await loadLibrary();
     } catch (err) { toast(err.message, true); }
   });
   $('save-config-btn').addEventListener('click', async () => {

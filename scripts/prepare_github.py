@@ -20,7 +20,7 @@ PUBLIC_FILES = ['README.md', 'DISTRIBUTION.md', 'VALIDATION.md', 'LICENSE', '.gi
                 'examples/query.example.txt', 'examples/batch.example.json', 'examples/journal-metrics.example.csv']
 PUBLIC_FOLDERS = {'literature': {'.py', '.html', '.js', '.css'}, 'scripts': {'.py', '.sh'}, 'tests': {'.py'}}
 BLOCKED_PARTS = {'.git', '.literature', '.venv', '.venv-build', '__pycache__', 'outputs',
-                 'downloads', 'dataset', 'queries', 'skills', 'build', 'tmp', 'dist'}
+                 'downloads', 'pdfs', 'dataset', 'queries', 'skills', 'build', 'tmp', 'dist'}
 TEXT_SUFFIXES = {'.py', '.js', '.html', '.css', '.sh', '.yml', '.yaml', '.md', '.txt', '.json', '.csv', '.toml', '.in', '.tcl'}
 
 

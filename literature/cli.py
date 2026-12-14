@@ -176,6 +176,17 @@ def parser(config=None):
     journals_cmd = commands.add_parser('journals', help='List curated high-impact journal presets and ISSNs')
     journals_cmd.add_argument('--preset', choices=list(JOURNAL_PRESETS), help='Show details for one preset')
     commands.add_parser('sources', help='List supported literature databases and credential status')
+    ft = commands.add_parser('fulltext', help='Fetch authorized Open Access PDFs, attach local PDFs, or view institutional access links')
+    ft_src = ft.add_mutually_exclusive_group()
+    ft_src.add_argument('--search-id', type=int)
+    ft_src.add_argument('--library', action='store_true')
+    selection_options(ft)
+    ft.add_argument('--pdf-dir', default=config.get('pdf_dir', 'pdfs'), help='Directory for local PDFs and manifest.json')
+    ft.add_argument('--fetch', action='store_true', help='Fetch Open Access PDFs (Europe PMC / OpenAlex / Unpaywall)')
+    ft.add_argument('--use-elsevier-api', action='store_true', help='Also try official Elsevier ScienceDirect Full-Text API (requires XJTU/campus VPN or Insttoken + Elsevier API key)')
+    ft.add_argument('--force', action='store_true', help='Re-fetch even if a local PDF already exists')
+    ft.add_argument('--max-papers', type=int, help='Optional cap on number of papers checked in one run')
+    ft.add_argument('--attach', nargs=2, metavar=('PAPER_ID', 'PDF_FILE'), help='Attach a locally saved PDF to a paper in the catalogue')
     for studio_name in ('studio', 'app'):
         studio_cmd = commands.add_parser(studio_name, help='Launch the Literature Explorer desktop / web studio')
         studio_cmd.add_argument('--workspace', help='Workspace directory (default: ~/LiteratureExplorer)')
@@ -556,6 +567,51 @@ def main(argv=None):
                 path = state / 'journal-metrics.csv'
                 path.write_bytes(Path(args.file).read_bytes())
                 result = {'journal_metrics': str(path), 'metric_year': year}
+            elif args.command == 'fulltext':
+                from .fulltext import FullTextFetcher, PDFStore, institutional_links
+                pdf_store = PDFStore(args.pdf_dir)
+                if args.attach:
+                    pid = int(args.attach[0])
+                    pdf_file = Path(args.attach[1]).expanduser().resolve()
+                    if not pdf_file.is_file():
+                        raise ValueError(f'PDF file not found: {pdf_file}')
+                    paper = store.get(pid)
+                    result = pdf_store.save_pdf(paper, pdf_file.read_bytes(), source='manual_attach', original_filename=pdf_file.name)
+                else:
+                    selected = selection(args)
+                    use_lib = args.library or any(v for v in selected.values()) or args.search_id is None
+                    if args.search_id is not None:
+                        papers_list = store.search_export(args.search_id)['papers']
+                        if any(v for v in selected.values()):
+                            allowed = {p['id'] for p in store.list_papers(**selected)}
+                            papers_list = [p for p in papers_list if p['id'] in allowed]
+                    else:
+                        papers_list = store.list_papers(**selected)
+                    if args.fetch:
+                        fetcher = FullTextFetcher(http, pdf_store, config=config, progress=progress)
+                        result = fetcher.fetch_many(
+                            papers_list,
+                            use_elsevier_api=args.use_elsevier_api,
+                            force=args.force,
+                            max_papers=args.max_papers,
+                        )
+                    else:
+                        items = []
+                        for p in papers_list:
+                            local = pdf_store.find_local(p)
+                            items.append({
+                                'paper_id': p['id'],
+                                'title': p.get('title', ''),
+                                'has_pdf': bool(local),
+                                'local_pdf': local,
+                                'links': institutional_links(p, config),
+                            })
+                        result = {
+                            'pdf_dir': str(pdf_store.dir),
+                            'total': len(items),
+                            'with_pdf': sum(1 for x in items if x['has_pdf']),
+                            'papers': items,
+                        }
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         if isinstance(result, dict) and result.get('status') in ('partial', 'failed', 'interrupted'):
             return 1

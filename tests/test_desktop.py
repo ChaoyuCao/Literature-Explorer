@@ -24,12 +24,12 @@ class DesktopTests(unittest.TestCase):
             bundle.mkdir()
             self.assertIsNone(discover_metrics(workspace, bundle))
             (bundle/'journal-metrics.csv').touch()
-            self.assertEqual(discover_metrics(workspace, bundle), bundle/'journal-metrics.csv')
+            self.assertEqual(discover_metrics(workspace, bundle), (bundle/'journal-metrics.csv').resolve())
             (workspace/'journal-metrics.csv').touch()
-            self.assertEqual(discover_metrics(workspace, bundle), workspace/'journal-metrics.csv')
+            self.assertEqual(discover_metrics(workspace, bundle), (workspace/'journal-metrics.csv').resolve())
             (workspace/'.literature').mkdir()
             (workspace/'.literature/journal-metrics.csv').touch()
-            self.assertEqual(discover_metrics(workspace, bundle), workspace/'.literature/journal-metrics.csv')
+            self.assertEqual(discover_metrics(workspace, bundle), (workspace/'.literature/journal-metrics.csv').resolve())
 
     def test_csv_aliases_and_conjunctions_preserve_journal_identity(self):
         with tempfile.TemporaryDirectory() as directory:

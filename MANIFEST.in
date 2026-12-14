@@ -11,6 +11,7 @@ prune skills
 prune .literature
 prune outputs
 prune downloads
+prune pdfs
 prune tmp
 prune build
 prune dist

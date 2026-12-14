@@ -236,6 +236,9 @@
               <option value="">All tags</option>
             </select>
             <label class="checkbox-label"><input type="checkbox" id="lib-fav-filter"> Favorites</label>
+            <label class="checkbox-label" title="Also try official Elsevier ScienceDirect Full-Text API (requires XJTU/campus VPN or Insttoken + Elsevier API key)"><input type="checkbox" id="lib-elsevier-api"> Elsevier API</label>
+            <button class="btn btn-sm" id="lib-fetch-pdfs-btn" type="button">Fetch OA PDFs</button>
+            <button class="btn btn-sm btn-ghost" id="lib-open-pdfs-dir-btn" type="button">PDFs folder</button>
             <label class="btn btn-sm" style="cursor:pointer">
               Import RIS / CSV / Bib
               <input type="file" id="import-bib-file" accept=".ris,.csv,.bib,.bibtex,.json" class="hidden">
@@ -381,6 +384,39 @@
             <div class="surface">
               <div class="surface-head">
                 <div>
+                  <h2 class="surface-title">Institutional Access &amp; Full-Text PDFs (e.g. XJTU)</h2>
+                  <p class="surface-desc" id="inst-guidance">Configure your university preset or proxy prefix to show one-click institutional links beside every paper, and attach PDFs saved via your browser or campus VPN.</p>
+                </div>
+                <button class="btn btn-primary btn-sm" id="save-inst-btn" type="button">Save institutional settings</button>
+              </div>
+              <div class="settings-grid">
+                <div>
+                  <label class="field-label" for="cfg-inst-preset">University preset</label>
+                  <select id="cfg-inst-preset" class="select">
+                    <option value="">None (Open Access &amp; direct DOI)</option>
+                    <option value="xjtu">Xi'an Jiaotong University (XJTU / 西安交通大学)</option>
+                    <option value="custom">Custom University / Hospital Library</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-inst-name">Institution label (optional)</label>
+                  <input type="text" id="cfg-inst-name" class="input" placeholder="e.g. Xi'an Jiaotong University">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-inst-proxy">Proxy / WebVPN URL template (optional)</label>
+                  <input type="url" id="cfg-inst-proxy" class="input" placeholder="https://proxy.example.edu/login?url={url}">
+                </div>
+                <div>
+                  <label class="field-label" for="cfg-inst-search">Library discovery / portal URL (optional)</label>
+                  <input type="url" id="cfg-inst-search" class="input" placeholder="https://www.lib.xjtu.edu.cn/">
+                </div>
+              </div>
+              <p class="field-hint">Open Access PDFs (Europe PMC / PMC, OpenAlex, Unpaywall) download automatically. For subscribed Elsevier journals (Cell, The Lancet, etc.), enable <strong>Elsevier API</strong> while on XJTU Campus VPN or with an institutional token. For other paywalled papers, click the XJTU/Publisher link in your logged-in browser and attach the saved PDF locally.</p>
+            </div>
+
+            <div class="surface">
+              <div class="surface-head">
+                <div>
                   <h2 class="surface-title">Database API Credentials</h2>
                   <p class="surface-desc">Stored locally in <code>.literature/literature-config.json</code> (never exported or committed). PubMed, Europe PMC, Crossref, OpenAlex, and Semantic Scholar work without keys; Scopus & Embase require Elsevier credentials.</p>
                 </div>
@@ -444,6 +480,7 @@
               <h2 class="surface-title">Terminal / CLI Interface</h2>
               <p class="surface-desc">Every Studio action runs through the reproducible CLI engine. Use the terminal directly for scripts, pipelines, or batch runs:</p>
               <pre style="margin:12px 0 0;padding:12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);font-family:var(--font-mono);font-size:12px;overflow-x:auto">literature search --sources pubmed europepmc openalex --journal-preset cns --query "CRISPR base editing" --limit 50
+literature fulltext --library --fetch --use-elsevier-api
 literature journals --preset nature
 literature sources
 literature studio</pre>

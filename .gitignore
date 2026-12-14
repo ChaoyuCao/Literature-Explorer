@@ -7,6 +7,7 @@ __pycache__/
 **/.literature/
 outputs/
 downloads/
+pdfs/
 dataset/
 queries/
 skills/
