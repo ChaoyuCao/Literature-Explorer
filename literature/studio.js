@@ -1,7 +1,7 @@
 /* Literature Explorer Research Studio Client */
 'use strict';
 
-const TOKEN = window.__STUDIO_TOKEN__ || '';
+const TOKEN = window.__STUDIO_TOKEN__ || document.querySelector('meta[name="studio-token"]')?.content || '';
 const $ = (id) => document.getElementById(id);
 
 const VIEW_META = {
@@ -57,7 +57,12 @@ async function apiPost(path, body = {}) {
     body: JSON.stringify(body),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    if (res.status === 403 && /token/i.test(data.error || '')) {
+      throw new Error('Studio session expired (server restarted?) — reload this page and try again.');
+    }
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
   return data;
 }
 

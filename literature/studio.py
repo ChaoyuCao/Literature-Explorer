@@ -728,7 +728,12 @@ def make_handler(controller):
             try:
                 if path == '/' or path == '/index.html':
                     html_text = (ASSET_DIR / 'studio.html').read_text(encoding='utf-8')
-                    html_text = html_text.replace('__STUDIO_TOKEN__', controller.token).replace('__APP_VERSION__', __version__)
+                    html_text = (
+                        html_text
+                        .replace('__STUDIO_TOKEN_JSON__', json.dumps(controller.token))
+                        .replace('__STUDIO_TOKEN_VALUE__', controller.token)
+                        .replace('__APP_VERSION__', __version__)
+                    )
                     self._send(HTTPStatus.OK, html_text, 'text/html; charset=utf-8')
                 elif path == '/studio.css':
                     self._send(HTTPStatus.OK, (ASSET_DIR / 'studio.css').read_bytes(), 'text/css; charset=utf-8')

@@ -287,7 +287,10 @@ class StudioServerTests(unittest.TestCase):
             try:
                 html = urlopen(url + '/').read().decode('utf-8')
                 self.assertIn('Literature Explorer', html)
-                self.assertIn(controller.token, html)
+                self.assertIn(f'window.__STUDIO_TOKEN__ = {json.dumps(controller.token)};', html)
+                self.assertIn(f'<meta name="studio-token" content="{controller.token}">', html)
+                self.assertNotIn('__STUDIO_TOKEN_JSON__', html)
+                self.assertNotIn('__STUDIO_TOKEN_VALUE__', html)
 
                 state = json.loads(urlopen(url + '/api/state').read().decode('utf-8'))
                 self.assertEqual(len(state['sources']), 7)
