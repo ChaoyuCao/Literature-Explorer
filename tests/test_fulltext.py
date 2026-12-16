@@ -166,6 +166,139 @@ class FullTextModuleTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_pdf_dir_config_library_split_and_auto_scan(self):
+        from literature.fulltext import extract_pdf_metadata
+
+        def make_pdf(title_utf16=None, title_ascii=None, xmp_title=None, xmp_doi=None):
+            parts = [b'%PDF-1.7\n1 0 obj\n<< ']
+            if title_utf16:
+                encoded = b'\xfe\xff' + title_utf16.encode('utf-16-be')
+                parts.append(b'/Title (' + encoded + b') ')
+            elif title_ascii:
+                parts.append(b'/Title (' + title_ascii.encode('latin-1') + b') ')
+            parts.append(b'>>\nendobj\n')
+            if xmp_title or xmp_doi:
+                xmp = (
+                    '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+                    '<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/">'
+                    + (f'<dc:title><rdf:Alt><rdf:li>{xmp_title}</rdf:li></rdf:Alt></dc:title>' if xmp_title else '')
+                    + (f'<prism:doi>{xmp_doi}</prism:doi>' if xmp_doi else '')
+                    + '</rdf:Description></rdf:RDF></x:xmpmeta>\n'
+                ).encode('utf-8')
+                parts.append(xmp)
+            parts.append(b'\n% ' + (b'0123456789' * 60) + b'\n%%EOF\n')
+            return b''.join(parts)
+
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as custom_pdf_root:
+            server, controller, url = start_server(workspace=directory, port=0)
+            try:
+                headers = {'Content-Type': 'application/json', 'X-Studio-Token': controller.token}
+
+                # 1. Set custom PDF directory
+                st = json.loads(urlopen(Request(
+                    url + '/api/pdf-dir',
+                    data=json.dumps({'pdf_dir': custom_pdf_root}).encode('utf-8'),
+                    headers=headers,
+                    method='POST',
+                )).read().decode('utf-8'))
+                self.assertEqual(Path(st['pdf_dir']).resolve(), Path(custom_pdf_root).resolve())
+                self.assertTrue(st['pdf_dir_is_custom'])
+
+                # 2. Import 3 papers into library
+                ris_content = (
+                    'TY  - JOUR\nTI  - Force-induced conformational changes in PIEZO1\nDO  - 10.1038/s41586-019-1499-2\nPY  - 2019\nER  - \n'
+                    'TY  - JOUR\nTI  - PIEZO1 transduces mechanical itch in mice\nDO  - 10.1038/s41586-022-04860-5\nPY  - 2022\nER  - \n'
+                    'TY  - JOUR\nTI  - Unlinked Mechanotransduction Review Article\nDO  - 10.1016/j.cell.2025.99.999\nPY  - 2025\nER  - \n'
+                )
+                imp = json.loads(urlopen(Request(
+                    url + '/api/import',
+                    data=json.dumps({'filename': 'piezo.ris', 'content': ris_content}).encode('utf-8'),
+                    headers=headers,
+                    method='POST',
+                )).read().decode('utf-8'))
+                self.assertEqual(imp['unique_papers'], 3)
+
+                # Initially 0 downloaded, 3 undownloaded
+                lib_all = json.loads(urlopen(url + '/api/library').read().decode('utf-8'))
+                self.assertEqual(lib_all['all_total'], 3)
+                self.assertEqual(lib_all['downloaded_count'], 0)
+                self.assertEqual(lib_all['undownloaded_count'], 3)
+
+                # 3. Drop 3 PDFs with opaque filenames into custom_pdf_root:
+                #    - opaque_01.pdf has UTF-16BE /Title matching paper #2
+                #    - opaque_02.pdf has XMP prism:doi matching paper #1
+                #    - unrelated.pdf has a completely different title (must stay unmatched)
+                p1 = Path(custom_pdf_root) / 'opaque_01.pdf'
+                p1.write_bytes(make_pdf(title_utf16='PIEZO1 transduces mechanical itch in mice'))
+                p2 = Path(custom_pdf_root) / 'opaque_02.pdf'
+                p2.write_bytes(make_pdf(xmp_title='Force-induced conformational changes in PIEZO1', xmp_doi='10.1038/s41586-019-1499-2'))
+                p3 = Path(custom_pdf_root) / 'unrelated.pdf'
+                p3.write_bytes(make_pdf(title_ascii='Quantum Gravity in Ten Dimensions'))
+
+                meta1 = extract_pdf_metadata(p1)
+                self.assertEqual(meta1['title'], 'PIEZO1 transduces mechanical itch in mice')
+
+                # 4. Run Studio /api/fulltext/scan
+                scan = json.loads(urlopen(Request(
+                    url + '/api/fulltext/scan',
+                    data=b'{}',
+                    headers=headers,
+                    method='POST',
+                )).read().decode('utf-8'))
+                self.assertEqual(scan['scanned'], 3)
+                self.assertEqual(scan['matched'], 2)
+                self.assertEqual(scan['unmatched'], 1)
+                self.assertEqual(scan['unmatched_items'][0]['filename'], 'unrelated.pdf')
+
+                # 5. Verify Downloaded vs Undownloaded library split
+                lib_dl = json.loads(urlopen(url + '/api/library?pdf_status=downloaded').read().decode('utf-8'))
+                self.assertEqual(lib_dl['total'], 2)
+                self.assertEqual(lib_dl['downloaded_count'], 2)
+                self.assertEqual(lib_dl['undownloaded_count'], 1)
+                self.assertTrue(all(p['local_pdf'] for p in lib_dl['papers']))
+
+                lib_un = json.loads(urlopen(url + '/api/library?pdf_status=undownloaded').read().decode('utf-8'))
+                self.assertEqual(lib_un['total'], 1)
+                self.assertEqual(lib_un['papers'][0]['title'], 'Unlinked Mechanotransduction Review Article')
+                self.assertIsNone(lib_un['papers'][0]['local_pdf'])
+
+                # 6. Detaching an auto_scan link must NOT delete the original PDF file on disk
+                matched_pid = lib_dl['papers'][0]['id']
+                matched_fname = lib_dl['papers'][0]['local_pdf']['filename']
+                urlopen(Request(url + f'/api/papers/{matched_pid}/pdf/remove', data=b'{}', headers=headers, method='POST')).read()
+                self.assertTrue((Path(custom_pdf_root) / matched_fname).is_file())
+
+                # 7. CLI fulltext --scan re-links it and --pdf-status filters accurately
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    code = main(['--state', str(Path(directory) / '.literature'), 'fulltext', '--library', '--scan', '--pdf-dir', custom_pdf_root])
+                self.assertEqual(code, 0)
+                cli_scan = json.loads(buf.getvalue())
+                self.assertEqual(cli_scan['matched'], 1)
+                self.assertEqual(cli_scan['already_linked'], 1)
+
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    code = main(['--state', str(Path(directory) / '.literature'), 'fulltext', '--library', '--pdf-status', 'undownloaded', '--pdf-dir', custom_pdf_root])
+                self.assertEqual(code, 0)
+                cli_un = json.loads(buf.getvalue())
+                self.assertEqual(cli_un['total'], 1)
+                self.assertEqual(cli_un['with_pdf'], 2)
+                self.assertEqual(cli_un['without_pdf'], 1)
+
+                # 8. Reset PDF dir back to default
+                st_reset = json.loads(urlopen(Request(
+                    url + '/api/pdf-dir',
+                    data=json.dumps({'pdf_dir': ''}).encode('utf-8'),
+                    headers=headers,
+                    method='POST',
+                )).read().decode('utf-8'))
+                self.assertFalse(st_reset['pdf_dir_is_custom'])
+                self.assertEqual(Path(st_reset['pdf_dir']).resolve(), (Path(directory) / 'pdfs').resolve())
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == '__main__':
     unittest.main()

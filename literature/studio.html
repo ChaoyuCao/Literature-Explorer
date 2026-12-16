@@ -246,6 +246,24 @@
             </label>
             <button class="btn btn-sm btn-primary" id="lib-report-selected-btn" type="button" disabled>Report selected</button>
           </div>
+          <div class="library-subbar">
+            <div class="pdf-tabs" role="tablist" aria-label="PDF download status">
+              <button class="pdf-tab active" data-pdf-status="all" type="button" role="tab" aria-selected="true">
+                All <span class="tab-count" id="lib-count-all">0</span>
+              </button>
+              <button class="pdf-tab" data-pdf-status="downloaded" type="button" role="tab" aria-selected="false">
+                Downloaded <span class="tab-count" id="lib-count-downloaded">0</span>
+              </button>
+              <button class="pdf-tab" data-pdf-status="undownloaded" type="button" role="tab" aria-selected="false">
+                Undownloaded <span class="tab-count" id="lib-count-undownloaded">0</span>
+              </button>
+            </div>
+            <div class="pdf-dir-inline">
+              <span class="pdf-dir-label" id="lib-pdf-dir-label" title="Current PDF directory">PDF dir: …</span>
+              <button class="btn btn-sm" id="lib-scan-pdfs-btn" type="button" title="Scan PDF directory, extract PDF titles & DOIs, and auto-attach matching files to library records">Scan &amp; Match PDFs</button>
+              <button class="btn btn-sm btn-ghost" id="lib-change-pdf-dir-btn" type="button">Set PDF dir</button>
+            </div>
+          </div>
           <div class="library-split">
             <div class="library-list-pane" id="library-list"></div>
             <aside class="inspector-pane" id="library-inspector">
@@ -382,6 +400,25 @@
               </div>
             </div>
 
+            <div class="surface" id="settings-pdf-card">
+              <div class="surface-head">
+                <div>
+                  <h2 class="surface-title">PDF Directory &amp; Auto-Match</h2>
+                  <p class="surface-desc">Choose where downloaded PDFs are saved and where Studio scans for existing PDFs. Leave blank or reset to use <code>&lt;workspace&gt;/pdfs</code>.</p>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <input type="text" id="settings-pdf-dir" class="input" style="flex:1;min-width:260px" placeholder="Default: <workspace>/pdfs">
+                <button class="btn" id="settings-pick-pdf-dir" type="button">Browse (Finder)</button>
+                <button class="btn btn-primary" id="settings-save-pdf-dir" type="button">Save PDF dir</button>
+                <button class="btn btn-ghost" id="settings-reset-pdf-dir" type="button">Reset default</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px">
+                <button class="btn btn-sm" id="settings-scan-pdfs" type="button">Scan &amp; Match PDFs in Folder</button>
+                <span class="field-hint" id="settings-scan-result" style="margin:0">Extracts embedded PDF titles, DOIs, and PMCIDs to automatically link files in this folder to your Paper Library without moving or renaming them.</span>
+              </div>
+            </div>
+
             <div class="surface">
               <div class="surface-head">
                 <div>
@@ -482,6 +519,7 @@
               <p class="surface-desc">Every Studio action runs through the reproducible CLI engine. Use the terminal directly for scripts, pipelines, or batch runs:</p>
               <pre style="margin:12px 0 0;padding:12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-hairline);font-family:var(--font-mono);font-size:12px;overflow-x:auto">literature search --sources pubmed europepmc openalex --journal-preset cns --query "CRISPR base editing" --limit 50
 literature fulltext --library --fetch --use-elsevier-api
+literature fulltext --library --scan --pdf-dir ~/Papers/PDFs
 literature journals --preset nature
 literature sources
 literature studio</pre>

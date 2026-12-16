@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import __version__
 from .config import DEFAULTS, SECRET_KEYS, SUPPORTED_SOURCES, load_config, public_config
 from .formats import import_records, read_records
-from .fulltext import INSTITUTION_PRESETS, PDFStore, institutional_links
+from .fulltext import INSTITUTION_PRESETS, PDFStore, institutional_links, scan_and_attach_pdfs
 from .gui import metric_summary, rebuild_existing, run_engine, search_arguments
 from .journals import list_journal_presets
 from .reports import discover_metrics
@@ -50,11 +50,11 @@ def open_in_file_manager(path, reveal=True):
             webbrowser.open(target.as_uri())
 
 
-def pick_folder_native(initial=None):
+def pick_folder_native(initial=None, prompt='Choose Literature Explorer workspace folder'):
     """Native macOS Finder folder picker via osascript when available."""
     if sys.platform == 'darwin':
-        prompt = 'Choose Literature Explorer workspace folder'
-        script = f'POSIX path of (choose folder with prompt "{prompt}")'
+        safe_prompt = str(prompt or 'Choose folder').replace('"', '\\"')
+        script = f'POSIX path of (choose folder with prompt "{safe_prompt}")'
         try:
             proc = subprocess.run(['osascript', '-e', script], capture_output=True, text=True, timeout=120)
             if proc.returncode == 0 and proc.stdout.strip():
@@ -130,9 +130,35 @@ class StudioController:
 
     @property
     def pdfs_dir(self):
-        path = self.workspace / 'pdfs'
+        raw_pdf_dir = ''
+        if self.config_path.is_file():
+            try:
+                saved = json.loads(self.config_path.read_text(encoding='utf-8-sig'))
+                if isinstance(saved, dict):
+                    raw_pdf_dir = str(saved.get('pdf_dir') or '').strip()
+            except (OSError, ValueError):
+                pass
+        if raw_pdf_dir and raw_pdf_dir != 'pdfs':
+            cand = Path(raw_pdf_dir).expanduser()
+            path = (cand if cand.is_absolute() else self.workspace / cand).resolve()
+        else:
+            path = (self.workspace / 'pdfs').resolve()
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    def set_pdf_dir(self, path_str):
+        with self._lock:
+            if self.busy:
+                raise ValueError('Stop the active task before changing the PDF directory.')
+            cleaned = str(path_str or '').strip()
+            if not cleaned:
+                self.save_config_updates({'pdf_dir': 'pdfs'})
+            else:
+                cand = Path(cleaned).expanduser()
+                target = (cand if cand.is_absolute() else self.workspace / cand).resolve()
+                target.mkdir(parents=True, exist_ok=True)
+                self.save_config_updates({'pdf_dir': str(target)})
+            return self.state_payload()
 
     @property
     def pdf_store(self):
@@ -233,6 +259,7 @@ class StudioController:
             favorite_count = store.db.execute('SELECT COUNT(*) FROM library_notes WHERE favorite = 1').fetchone()[0]
         finally:
             store.close()
+        pdf_dir_path = self.pdfs_dir
         pdf_count = len(self.pdf_store.list_entries())
         cfg = self.effective_config()
         with self._lock:
@@ -241,6 +268,8 @@ class StudioController:
                 'platform': platform.system(),
                 'machine': platform.machine(),
                 'workspace': str(self.workspace),
+                'pdf_dir': str(pdf_dir_path),
+                'pdf_dir_is_custom': pdf_dir_path.resolve() != (self.workspace / 'pdfs').resolve(),
                 'sources': self._sources_status(),
                 'journal_presets': list_journal_presets(),
                 'institution_presets': list(INSTITUTION_PRESETS.values()),
@@ -291,9 +320,35 @@ class StudioController:
             for p in papers:
                 p['local_pdf'] = pdf_store.find_local(p)
                 p['access_links'] = institutional_links(p, cfg)
+            downloaded_count = sum(1 for p in papers if p['local_pdf'])
+            undownloaded_count = len(papers) - downloaded_count
+            pdf_status = str(params.get('pdf_status') or '').strip().lower()
+            if pdf_status == 'downloaded':
+                filtered = [p for p in papers if p['local_pdf']]
+            elif pdf_status == 'undownloaded':
+                filtered = [p for p in papers if not p['local_pdf']]
+            else:
+                filtered = papers
             collections = [r[0] for r in store.db.execute('SELECT name FROM collections ORDER BY name')]
             tags = [r[0] for r in store.db.execute('SELECT DISTINCT tag FROM paper_tags ORDER BY tag')]
-            return {'papers': papers, 'total': len(papers), 'collections': collections, 'tags': tags}
+            return {
+                'papers': filtered,
+                'total': len(filtered),
+                'all_total': len(papers),
+                'downloaded_count': downloaded_count,
+                'undownloaded_count': undownloaded_count,
+                'pdf_dir': str(self.pdfs_dir),
+                'collections': collections,
+                'tags': tags,
+            }
+        finally:
+            store.close()
+
+    def scan_pdfs_dir(self):
+        store = self._open_store()
+        try:
+            papers = store.list_papers()
+            return scan_and_attach_pdfs(self.pdf_store, papers)
         finally:
             store.close()
 
@@ -814,12 +869,22 @@ def make_handler(controller):
                     self._send(HTTPStatus.OK, controller.save_config_updates(body))
                 elif path == '/api/workspace':
                     self._send(HTTPStatus.OK, controller.set_workspace(body.get('workspace', '')))
+                elif path == '/api/pdf-dir':
+                    self._send(HTTPStatus.OK, controller.set_pdf_dir(body.get('pdf_dir', '')))
                 elif path == '/api/pick-folder':
-                    picked = pick_folder_native(controller.workspace)
-                    if picked:
-                        self._send(HTTPStatus.OK, {'picked': picked, 'state': controller.set_workspace(picked)})
+                    kind = body.get('kind', 'workspace')
+                    if kind == 'pdf_dir':
+                        picked = pick_folder_native(controller.pdfs_dir, prompt='Choose PDF folder')
+                        if picked:
+                            self._send(HTTPStatus.OK, {'picked': picked, 'state': controller.set_pdf_dir(picked)})
+                        else:
+                            self._send(HTTPStatus.OK, {'picked': None})
                     else:
-                        self._send(HTTPStatus.OK, {'picked': None})
+                        picked = pick_folder_native(controller.workspace, prompt='Choose Literature Explorer workspace folder')
+                        if picked:
+                            self._send(HTTPStatus.OK, {'picked': picked, 'state': controller.set_workspace(picked)})
+                        else:
+                            self._send(HTTPStatus.OK, {'picked': None})
                 elif path == '/api/open-path':
                     kind = body.get('kind', 'workspace')
                     reveal = bool(body.get('reveal', True))
@@ -844,6 +909,8 @@ def make_handler(controller):
                     self._send(HTTPStatus.OK, controller.remove_paper_pdf(pid))
                 elif path == '/api/fulltext/fetch':
                     self._send(HTTPStatus.OK, controller.start_fulltext_fetch(body))
+                elif path == '/api/fulltext/scan':
+                    self._send(HTTPStatus.OK, controller.scan_pdfs_dir())
                 elif path == '/api/import':
                     res = controller.import_upload(body.get('filename', 'import.ris'), body.get('content', ''),
                                                    body.get('format'), body.get('collection'))

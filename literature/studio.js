@@ -20,6 +20,7 @@ const state = {
   selectedPresets: new Set(),
   customJournals: [],
   papers: [],
+  pdfFilter: 'all',
   checkedPapers: new Set(),
   activePaperId: null,
   historyJobs: [],
@@ -108,6 +109,11 @@ async function refreshState() {
   state.data = data;
   $('sidebar-workspace').textContent = data.workspace;
   $('settings-workspace').value = data.workspace;
+  if (data.pdf_dir) {
+    $('settings-pdf-dir').value = data.pdf_dir;
+    $('lib-pdf-dir-label').textContent = 'PDF dir: ' + data.pdf_dir;
+    $('lib-pdf-dir-label').title = data.pdf_dir;
+  }
   $('nav-papers-count').textContent = String(data.stats.papers || 0);
   $('nav-history-count').textContent = String(data.stats.searches || 0);
   $('metrics-inline-status').textContent = data.metrics.summary;
@@ -115,6 +121,7 @@ async function refreshState() {
   $('analysis-resume-btn').disabled = !data.job.can_resume_analysis || data.job.busy;
   if (data.platform !== 'Darwin') {
     $('settings-pick-folder').classList.add('hidden');
+    $('settings-pick-pdf-dir').classList.add('hidden');
   }
   const latest = data.job.last_report;
   $('open-latest-report-btn').disabled = !latest;
@@ -255,15 +262,56 @@ async function startSearch() {
 }
 
 /* Library Split-Pane */
+function setPdfFilter(filterVal) {
+  state.pdfFilter = filterVal || 'all';
+  document.querySelectorAll('.pdf-tab').forEach((btn) => {
+    const active = btn.dataset.pdfStatus === state.pdfFilter;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  loadLibrary();
+}
+
+async function runPdfScan(btn) {
+  const original = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Scanning…';
+  }
+  try {
+    const res = await apiPost('/api/fulltext/scan');
+    const summary = `Scanned ${res.scanned} PDF(s) · ${res.matched} newly matched · ${res.already_linked} already linked · ${res.unmatched} unmatched`;
+    if ($('settings-scan-result')) $('settings-scan-result').textContent = summary;
+    toast(res.matched > 0 ? `Matched & attached ${res.matched} PDF(s) to your library.` : summary);
+    await refreshState();
+    await loadLibrary();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  }
+}
+
 async function loadLibrary() {
   const params = new URLSearchParams();
   if ($('lib-search').value.trim()) params.set('text', $('lib-search').value.trim());
   if ($('lib-status-filter').value) params.set('status', $('lib-status-filter').value);
   if ($('lib-tag-filter').value) params.set('tag', $('lib-tag-filter').value);
   if ($('lib-fav-filter').checked) params.set('favorite', '1');
+  if (state.pdfFilter && state.pdfFilter !== 'all') params.set('pdf_status', state.pdfFilter);
   try {
     const data = await apiGet('/api/library?' + params.toString());
     state.papers = data.papers || [];
+    $('lib-count-all').textContent = String(data.all_total ?? state.papers.length);
+    $('lib-count-downloaded').textContent = String(data.downloaded_count ?? 0);
+    $('lib-count-undownloaded').textContent = String(data.undownloaded_count ?? 0);
+    if (data.pdf_dir) {
+      $('lib-pdf-dir-label').textContent = 'PDF dir: ' + data.pdf_dir;
+      $('lib-pdf-dir-label').title = data.pdf_dir;
+    }
     const tagSel = $('lib-tag-filter');
     const prevTag = tagSel.value;
     tagSel.replaceChildren(el('option', 'All tags'));
@@ -277,7 +325,19 @@ async function loadLibrary() {
     renderLibraryList();
     if (state.activePaperId) {
       const still = state.papers.find((p) => p.id === state.activePaperId);
-      if (still) renderInspector(still);
+      if (still) {
+        renderInspector(still);
+      } else {
+        state.activePaperId = null;
+        const pane = $('library-inspector');
+        pane.replaceChildren();
+        const empty = el('div', undefined, 'inspector-empty');
+        empty.append(
+          el('p', 'Select a paper to inspect', undefined),
+          el('p', 'View formatted abstracts, PDF links, and edit notes, tags, or review decisions.', undefined),
+        );
+        pane.append(empty);
+      }
     }
   } catch (err) {
     toast(err.message, true);
@@ -289,7 +349,12 @@ function renderLibraryList() {
   list.replaceChildren();
   $('lib-report-selected-btn').disabled = state.checkedPapers.size === 0;
   if (!state.papers.length) {
-    list.append(el('div', 'No papers in this view yet. Run a search or import RIS/CSV/BibTeX bibliographies.', 'empty-state'));
+    const msg = state.pdfFilter === 'downloaded'
+      ? 'No papers with linked PDFs match these filters yet. Click "Fetch OA PDFs" or "Scan & Match PDFs".'
+      : state.pdfFilter === 'undownloaded'
+        ? 'Every paper in this view already has a linked local PDF.'
+        : 'No papers in this view yet. Run a search or import RIS/CSV/BibTeX bibliographies.';
+    list.append(el('div', msg, 'empty-state'));
     return;
   }
   for (const paper of state.papers) {
@@ -316,6 +381,7 @@ function renderLibraryList() {
     const statusCls = lib.status === 'included' ? 'pill-ok' : lib.status === 'excluded' ? 'pill-danger' : lib.status === 'uncertain' ? 'pill-warn' : 'pill-neutral';
     tags.append(el('span', lib.status || 'unreviewed', 'status-pill ' + statusCls));
     if (paper.local_pdf) tags.append(el('span', 'PDF', 'status-pill pill-ok'));
+    else tags.append(el('span', 'No PDF', 'status-pill pill-neutral'));
     if (lib.favorite) tags.append(el('span', '★ Favorite', 'status-pill pill-warn'));
     if (paper.citation_count !== null && paper.citation_count !== undefined) {
       tags.append(el('span', `${paper.citation_count} cites`, 'status-pill pill-neutral'));
@@ -745,6 +811,9 @@ function commandItems() {
     { label: 'Go to Search History', sub: 'Navigation', action: () => setView('history') },
     { label: 'Go to Citation Lab', sub: 'Navigation', action: () => setView('citation') },
     { label: 'Go to Settings & API Keys', sub: 'Navigation', action: () => setView('settings') },
+    { label: 'Library: Show Downloaded Papers (with PDF)', sub: 'Paper Library', action: () => { setView('library'); setPdfFilter('downloaded'); } },
+    { label: 'Library: Show Undownloaded Papers (no PDF)', sub: 'Paper Library', action: () => { setView('library'); setPdfFilter('undownloaded'); } },
+    { label: 'Scan & Match PDFs in Folder', sub: 'Full-Text PDFs', action: () => { setView('library'); runPdfScan($('lib-scan-pdfs-btn')); } },
     { label: 'Theme: Light', sub: 'Appearance', action: () => applyTheme('light') },
     { label: 'Theme: Dark', sub: 'Appearance', action: () => applyTheme('dark') },
     { label: 'Theme: System Auto', sub: 'Appearance', action: () => applyTheme('system') },
@@ -853,6 +922,14 @@ function bindUI() {
   $('lib-status-filter').addEventListener('change', loadLibrary);
   $('lib-tag-filter').addEventListener('change', loadLibrary);
   $('lib-fav-filter').addEventListener('change', loadLibrary);
+  document.querySelectorAll('.pdf-tab').forEach((btn) => {
+    btn.addEventListener('click', () => setPdfFilter(btn.dataset.pdfStatus));
+  });
+  $('lib-scan-pdfs-btn').addEventListener('click', () => runPdfScan($('lib-scan-pdfs-btn')));
+  $('lib-change-pdf-dir-btn').addEventListener('click', () => {
+    setView('settings');
+    $('settings-pdf-dir').focus();
+  });
   $('lib-report-selected-btn').addEventListener('click', () => {
     apiPost('/api/library/report', { paper_ids: [...state.checkedPapers] }).catch((e) => toast(e.message, true));
   });
@@ -922,7 +999,7 @@ function bindUI() {
   // Settings
   $('settings-pick-folder').addEventListener('click', async () => {
     try {
-      const res = await apiPost('/api/pick-folder');
+      const res = await apiPost('/api/pick-folder', { kind: 'workspace' });
       if (res.picked) { toast('Workspace switched to ' + res.picked); await refreshState(); await loadReports(); }
     } catch (err) { toast(err.message, true); }
   });
@@ -934,6 +1011,33 @@ function bindUI() {
       await loadReports();
     } catch (err) { toast(err.message, true); }
   });
+  $('settings-pick-pdf-dir').addEventListener('click', async () => {
+    try {
+      const res = await apiPost('/api/pick-folder', { kind: 'pdf_dir' });
+      if (res.picked) {
+        toast('PDF directory set to ' + res.picked);
+        await refreshState();
+        if (state.activeView === 'library') await loadLibrary();
+      }
+    } catch (err) { toast(err.message, true); }
+  });
+  $('settings-save-pdf-dir').addEventListener('click', async () => {
+    try {
+      await apiPost('/api/pdf-dir', { pdf_dir: $('settings-pdf-dir').value.trim() });
+      toast('PDF directory updated.');
+      await refreshState();
+      if (state.activeView === 'library') await loadLibrary();
+    } catch (err) { toast(err.message, true); }
+  });
+  $('settings-reset-pdf-dir').addEventListener('click', async () => {
+    try {
+      await apiPost('/api/pdf-dir', { pdf_dir: '' });
+      toast('Reset PDF directory to default workspace folder.');
+      await refreshState();
+      if (state.activeView === 'library') await loadLibrary();
+    } catch (err) { toast(err.message, true); }
+  });
+  $('settings-scan-pdfs').addEventListener('click', () => runPdfScan($('settings-scan-pdfs')));
   $('cfg-inst-preset').addEventListener('change', (e) => {
     const val = e.target.value;
     updateInstitutionGuidance(val);

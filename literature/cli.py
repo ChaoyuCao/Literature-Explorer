@@ -183,6 +183,8 @@ def parser(config=None):
     selection_options(ft)
     ft.add_argument('--pdf-dir', default=config.get('pdf_dir', 'pdfs'), help='Directory for local PDFs and manifest.json')
     ft.add_argument('--fetch', action='store_true', help='Fetch Open Access PDFs (Europe PMC / OpenAlex / Unpaywall)')
+    ft.add_argument('--scan', action='store_true', help='Scan --pdf-dir, extract PDF titles/DOIs, and auto-attach matching files to library records')
+    ft.add_argument('--pdf-status', choices=['all', 'downloaded', 'undownloaded'], default='all', help='Filter fulltext listing by whether a local PDF is linked')
     ft.add_argument('--use-elsevier-api', action='store_true', help='Also try official Elsevier ScienceDirect Full-Text API (requires XJTU/campus VPN or Insttoken + Elsevier API key)')
     ft.add_argument('--force', action='store_true', help='Re-fetch even if a local PDF already exists')
     ft.add_argument('--max-papers', type=int, help='Optional cap on number of papers checked in one run')
@@ -568,7 +570,7 @@ def main(argv=None):
                 path.write_bytes(Path(args.file).read_bytes())
                 result = {'journal_metrics': str(path), 'metric_year': year}
             elif args.command == 'fulltext':
-                from .fulltext import FullTextFetcher, PDFStore, institutional_links
+                from .fulltext import FullTextFetcher, PDFStore, institutional_links, scan_and_attach_pdfs
                 pdf_store = PDFStore(args.pdf_dir)
                 if args.attach:
                     pid = int(args.attach[0])
@@ -587,7 +589,9 @@ def main(argv=None):
                             papers_list = [p for p in papers_list if p['id'] in allowed]
                     else:
                         papers_list = store.list_papers(**selected)
-                    if args.fetch:
+                    if args.scan:
+                        result = scan_and_attach_pdfs(pdf_store, papers_list)
+                    elif args.fetch:
                         fetcher = FullTextFetcher(http, pdf_store, config=config, progress=progress)
                         result = fetcher.fetch_many(
                             papers_list,
@@ -606,11 +610,22 @@ def main(argv=None):
                                 'local_pdf': local,
                                 'links': institutional_links(p, config),
                             })
+                        downloaded_count = sum(1 for x in items if x['has_pdf'])
+                        undownloaded_count = len(items) - downloaded_count
+                        if args.pdf_status == 'downloaded':
+                            filtered_items = [x for x in items if x['has_pdf']]
+                        elif args.pdf_status == 'undownloaded':
+                            filtered_items = [x for x in items if not x['has_pdf']]
+                        else:
+                            filtered_items = items
                         result = {
                             'pdf_dir': str(pdf_store.dir),
-                            'total': len(items),
-                            'with_pdf': sum(1 for x in items if x['has_pdf']),
-                            'papers': items,
+                            'pdf_status': args.pdf_status,
+                            'total': len(filtered_items),
+                            'all_total': len(items),
+                            'with_pdf': downloaded_count,
+                            'without_pdf': undownloaded_count,
+                            'papers': filtered_items,
                         }
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         if isinstance(result, dict) and result.get('status') in ('partial', 'failed', 'interrupted'):

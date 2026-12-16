@@ -1,8 +1,11 @@
 """Authorized Open Access PDF retrieval, official Elsevier Full-Text API, local PDF index, and institutional access links."""
+import difflib
 import hashlib
 import json
 import re
 import time
+import xml.etree.ElementTree as ET
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -233,6 +236,44 @@ class PDFStore:
         self._save(data)
         return {**record, 'path': str(target)}
 
+    def link_existing_pdf(self, paper, pdf_path, source='auto_scan', match_reason='', extracted_title=''):
+        """Link an existing PDF already inside self.dir to a paper record in-place (no copy/rename)."""
+        target = Path(pdf_path).expanduser().resolve()
+        root = self.dir.resolve()
+        if target.parent != root or not target.is_file():
+            raise ValueError('PDF file must exist directly inside the configured PDF directory.')
+        payload = target.read_bytes()
+        if not is_valid_pdf(payload):
+            raise ValueError('The file is not a valid PDF document (missing %PDF- header).')
+        digest = hashlib.sha256(payload).hexdigest()
+        record = {
+            'paper_id': paper.get('id'),
+            'doi': doi(paper.get('doi')),
+            'pmid': str(paper.get('pmid') or '').strip(),
+            'pmcid': str(paper.get('pmcid') or '').strip().upper(),
+            'title': str(paper.get('title') or ''),
+            'filename': target.name,
+            'source': source,
+            'source_url': '',
+            'match_reason': match_reason,
+            'extracted_title': extracted_title,
+            'sha256': digest,
+            'bytes': len(payload),
+            'saved_at': datetime.now(timezone.utc).isoformat(),
+        }
+        data = self._load()
+        data['entries'] = [
+            e for e in data['entries']
+            if not (
+                (record['paper_id'] is not None and e.get('paper_id') == record['paper_id'])
+                or (record['doi'] and e.get('doi') == record['doi'])
+                or (e.get('filename') == target.name)
+            )
+        ]
+        data['entries'].append(record)
+        self._save(data)
+        return {**record, 'path': str(target)}
+
     def remove_pdf(self, paper_id):
         data = self._load()
         removed = None
@@ -240,9 +281,10 @@ class PDFStore:
         for entry in data['entries']:
             if entry.get('paper_id') == paper_id:
                 removed = entry
-                path = self.dir / entry.get('filename', '')
-                if path.is_file():
-                    path.unlink(missing_ok=True)
+                if entry.get('source') != 'auto_scan':
+                    path = self.dir / entry.get('filename', '')
+                    if path.is_file():
+                        path.unlink(missing_ok=True)
             else:
                 kept.append(entry)
         data['entries'] = kept
@@ -463,3 +505,457 @@ class FullTextFetcher:
             'pdf_dir': str(self.pdf_store.dir),
             'results': results,
         }
+
+
+_DOI_RE = re.compile(r'10\.\d{4,9}/[^\s<>"{}|\\^\[\]`()]+')
+_PMCID_RE = re.compile(r'\bPMC\d{5,9}\b', re.IGNORECASE)
+_PDF_TITLE_RE = re.compile(rb'/Title\s*(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>)')
+_PDF_SUBJ_KEY_RE = re.compile(rb'/(?:Subject|Keywords|URI)\s*(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>)')
+_XMP_RE = re.compile(rb'<x:xmpmeta\b.*?</x:xmpmeta>', re.DOTALL)
+_STREAM_RE = re.compile(rb'stream\r?\n(.*?)\r?\nendstream', re.DOTALL)
+_HTML_TAG_RE = re.compile(r'<[^>]+>')
+_STOPWORDS = frozenset({
+    'a', 'an', 'and', 'are', 'as', 'at', 'by', 'for', 'from', 'in', 'into',
+    'is', 'of', 'on', 'or', 'that', 'the', 'to', 'via', 'with',
+})
+_JUNK_TITLE_RE = re.compile(
+    r'^(?:untitled|document|microsoft\s+word|powerpoint|adobe|arxiv|figure\s*\d|'
+    r'extended\s+data\s+fig|supplementary\s+(?:fig|table|info|data)|table\s*\d|'
+    r'references?|acknowledgements?|methods?|abstract|introduction|results|discussion|'
+    r'[\w.-]+\.(?:pdf|docx?|eps|ai|indd|tex|ps))$',
+    re.IGNORECASE,
+)
+
+
+def _decode_pdf_bytes(raw_bytes):
+    if not raw_bytes:
+        return ''
+    if raw_bytes.startswith(b'\xfe\xff'):
+        text = raw_bytes[2:].decode('utf-16-be', errors='ignore')
+    elif raw_bytes.startswith(b'\xff\xfe'):
+        text = raw_bytes[2:].decode('utf-16-le', errors='ignore')
+    else:
+        try:
+            text = raw_bytes.decode('utf-8')
+        except UnicodeDecodeError:
+            text = raw_bytes.decode('latin-1', errors='ignore')
+    return re.sub(r'\s+', ' ', text.replace('\x00', '')).strip()
+
+
+def _decode_pdf_string(token):
+    if not token:
+        return ''
+    if token.startswith(b'<') and token.endswith(b'>'):
+        hex_str = re.sub(rb'\s+', b'', token[1:-1])
+        if len(hex_str) % 2 == 1:
+            hex_str += b'0'
+        try:
+            return _decode_pdf_bytes(bytes.fromhex(hex_str.decode('ascii')))
+        except (ValueError, UnicodeDecodeError):
+            return ''
+    if token.startswith(b'(') and token.endswith(b')'):
+        inner = token[1:-1]
+        out = bytearray()
+        i = 0
+        n = len(inner)
+        esc_map = {ord('n'): 10, ord('r'): 13, ord('t'): 9, ord('b'): 8, ord('f'): 12,
+                   ord('('): ord('('), ord(')'): ord(')'), ord('\\'): ord('\\')}
+        while i < n:
+            ch = inner[i]
+            if ch == ord('\\') and i + 1 < n:
+                nxt = inner[i + 1]
+                if nxt in esc_map:
+                    out.append(esc_map[nxt])
+                    i += 2
+                elif nxt in (10, 13):
+                    i += 2
+                    if nxt == 13 and i < n and inner[i] == 10:
+                        i += 1
+                elif ord('0') <= nxt <= ord('7'):
+                    oct_digits = inner[i + 1:i + 4]
+                    m = re.match(rb'[0-7]{1,3}', oct_digits)
+                    if m:
+                        out.append(int(m.group(0), 8) & 0xFF)
+                        i += 1 + len(m.group(0))
+                    else:
+                        i += 2
+                else:
+                    out.append(nxt)
+                    i += 2
+            else:
+                out.append(ch)
+                i += 1
+        return _decode_pdf_bytes(bytes(out))
+    return ''
+
+
+def _clean_doi_candidate(raw):
+    text = str(raw or '').strip()
+    text = re.sub(r'^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)', '', text, flags=re.IGNORECASE)
+    text = text.rstrip('.,;:\'")]}').strip()
+    for suffix in ('/pdf', '/full', '/abstract', '/epdf'):
+        if text.lower().endswith(suffix):
+            text = text[:-len(suffix)]
+    return doi(text)
+
+
+def _normalize_title(text):
+    cleaned = _HTML_TAG_RE.sub(' ', str(text or ''))
+    cleaned = re.sub(r'[^a-z0-9]+', ' ', cleaned.lower()).strip()
+    return cleaned
+
+
+def _title_words(norm_title):
+    return {w for w in norm_title.split() if len(w) > 1 and w not in _STOPWORDS}
+
+
+def _is_plausible_title(text):
+    t = re.sub(r'\s+', ' ', str(text or '')).strip()
+    if len(t) < 10 or len(t) > 420:
+        return False
+    if _JUNK_TITLE_RE.match(t):
+        return False
+    norm = _normalize_title(t)
+    if len(norm.split()) < 2:
+        return False
+    return True
+
+
+def _extract_xmp_fields(raw_pdf):
+    titles, dois = [], []
+    for match in _XMP_RE.finditer(raw_pdf):
+        packet = match.group(0)
+        if b'application/postscript' in packet or b'Adobe Illustrator' in packet:
+            continue
+        try:
+            root = ET.fromstring(packet.decode('utf-8', errors='ignore'))
+        except ET.ParseError:
+            continue
+        for elem in root.iter():
+            tag = elem.tag.split('}')[-1].lower()
+            if tag == 'title':
+                parts = [t.strip() for t in elem.itertext() if t and t.strip()]
+                candidate = re.sub(r'\s+', ' ', ' '.join(parts)).strip()
+                if _is_plausible_title(candidate) and candidate not in titles:
+                    titles.append(candidate)
+            elif tag in ('doi', 'identifier'):
+                val = ''.join(elem.itertext()).strip()
+                for m in _DOI_RE.findall(val):
+                    c = _clean_doi_candidate(m)
+                    if c and c not in dois:
+                        dois.append(c)
+        # Also catch attribute-encoded prism:doi="..."
+        for elem in root.iter():
+            for attr_k, attr_v in elem.attrib.items():
+                if attr_k.split('}')[-1].lower() in ('doi', 'identifier'):
+                    for m in _DOI_RE.findall(attr_v):
+                        c = _clean_doi_candidate(m)
+                        if c and c not in dois:
+                            dois.append(c)
+    return titles, dois
+
+
+def _extract_stream_clues(raw_pdf, max_streams=45):
+    titles, dois, text_chunks = [], [], []
+    inspected = 0
+    for m in _STREAM_RE.finditer(raw_pdf):
+        if inspected >= max_streams:
+            break
+        chunk = m.group(1)
+        if len(chunk) < 20 or len(chunk) > 262144:
+            continue
+        # Only try decompressing plausible zlib headers
+        if chunk[:1] != b'\x78':
+            continue
+        try:
+            data = zlib.decompress(chunk)
+        except zlib.error:
+            continue
+        inspected += 1
+        # Check for compressed /ObjStm metadata (/Title, /Subject, etc.)
+        if b'/Title' in data:
+            for tm in _PDF_TITLE_RE.finditer(data):
+                t = _decode_pdf_string(tm.group(1))
+                if _is_plausible_title(t) and t not in titles:
+                    titles.append(t)
+        for dm in _DOI_RE.findall(data.decode('latin-1', errors='ignore')):
+            c = _clean_doi_candidate(dm)
+            if c and c not in dois:
+                dois.append(c)
+        # Collect printable text from early content streams (page 1 clues)
+        if len(text_chunks) < 12 and (b'Tj' in data or b'TJ' in data):
+            parts = []
+            for sm in re.finditer(rb'\(([^()\\]{2,120})\)', data):
+                s = _decode_pdf_bytes(sm.group(1))
+                if s and sum(ch.isalnum() or ch.isspace() for ch in s) >= len(s) * 0.75:
+                    parts.append(s)
+            if parts:
+                text_chunks.append(' '.join(parts))
+    return titles, dois, ' '.join(text_chunks)[:6000]
+
+
+def extract_pdf_metadata(pdf_path):
+    """Extract title candidates, DOIs, PMCIDs, PMIDs, and first-page text clues from a PDF using stdlib only."""
+    path = Path(pdf_path)
+    raw = path.read_bytes()
+    if not is_valid_pdf(raw):
+        raise ValueError(f'{path.name} is not a valid PDF document.')
+
+    titles, dois, pmcids, pmids = [], [], [], []
+    seen_titles = set()
+
+    def add_title(val):
+        t = re.sub(r'\s+', ' ', str(val or '')).strip()
+        key = _normalize_title(t)
+        if key and key not in seen_titles and _is_plausible_title(t):
+            seen_titles.add(key)
+            titles.append(t)
+
+    def add_doi(val):
+        c = _clean_doi_candidate(val)
+        if c and c not in dois:
+            dois.append(c)
+
+    # 1. XMP metadata packets (highest structured fidelity for publisher PDFs)
+    xmp_titles, xmp_dois = _extract_xmp_fields(raw)
+    for t in xmp_titles:
+        add_title(t)
+    for d in xmp_dois:
+        add_doi(d)
+
+    # 2. PDF Document Info /Title, /Subject, /Keywords, /URI
+    for m in _PDF_TITLE_RE.finditer(raw):
+        add_title(_decode_pdf_string(m.group(1)))
+    for m in _PDF_SUBJ_KEY_RE.finditer(raw):
+        decoded = _decode_pdf_string(m.group(1))
+        for dm in _DOI_RE.findall(decoded):
+            add_doi(dm)
+        for pm in _PMCID_RE.findall(decoded):
+            up = pm.upper()
+            if up not in pmcids:
+                pmcids.append(up)
+
+    # 3. Raw PDF DOIs & PMCIDs (e.g. link annotations)
+    raw_head = raw[:512 * 1024] + (raw[-256 * 1024:] if len(raw) > 512 * 1024 else b'')
+    head_text = raw_head.decode('latin-1', errors='ignore')
+    for dm in _DOI_RE.findall(head_text):
+        add_doi(dm)
+    for pm in _PMCID_RE.findall(head_text):
+        up = pm.upper()
+        if up not in pmcids:
+            pmcids.append(up)
+
+    # 4. Decompressed FlateDecode streams (ObjStm + page 1 text)
+    stream_titles, stream_dois, first_page_text = _extract_stream_clues(raw)
+    for t in stream_titles:
+        add_title(t)
+    for d in stream_dois:
+        add_doi(d)
+    for pm in _PMCID_RE.findall(first_page_text):
+        up = pm.upper()
+        if up not in pmcids:
+            pmcids.append(up)
+
+    # 5. Filename clues (PMCID, explicit PMID, DOI, or human-readable title stem)
+    stem = path.stem
+    for pm in _PMCID_RE.findall(stem):
+        up = pm.upper()
+        if up not in pmcids:
+            pmcids.append(up)
+    pmid_match = re.search(r'(?:^|[^0-9])pmid[_ -]?(\d{6,9})(?:[^0-9]|$)', stem, re.IGNORECASE)
+    if pmid_match:
+        pmids.append(pmid_match.group(1))
+    elif re.fullmatch(r'\d{7,9}', stem):
+        pmids.append(stem)
+    for dm in _DOI_RE.findall(stem.replace('_', '/')):
+        add_doi(dm)
+    cleaned_stem = re.sub(r'^\d{4}_[A-Za-z-]+_', '', stem)
+    cleaned_stem = re.sub(r'_id\d+$', '', cleaned_stem)
+    cleaned_stem = re.sub(r'[_-]+', ' ', cleaned_stem).strip()
+    if _is_plausible_title(cleaned_stem):
+        add_title(cleaned_stem)
+
+    return {
+        'filename': path.name,
+        'title': titles[0] if titles else '',
+        'titles': titles,
+        'dois': dois,
+        'pmcids': pmcids,
+        'pmids': pmids,
+        'filename_stem': stem,
+        'first_page_text': first_page_text,
+    }
+
+
+def _match_pdf_to_paper(meta, candidates_by_doi, candidates_by_suffix, candidates_by_pmcid,
+                        candidates_by_pmid, title_index, claimed_ids):
+    # 1. Exact DOI match
+    for d in meta['dois']:
+        paper = candidates_by_doi.get(d)
+        if paper and paper['id'] not in claimed_ids:
+            return paper, 'doi'
+
+    # 2. Exact PMCID match
+    for pmc in meta['pmcids']:
+        paper = candidates_by_pmcid.get(pmc)
+        if paper and paper['id'] not in claimed_ids:
+            return paper, 'pmcid'
+
+    # 3. Exact PMID match
+    for pmid in meta['pmids']:
+        paper = candidates_by_pmid.get(pmid)
+        if paper and paper['id'] not in claimed_ids:
+            return paper, 'pmid'
+
+    # 4. Unique DOI article suffix in filename (e.g. s41586-022-04860-5.pdf)
+    stem_low = meta['filename_stem'].lower()
+    for suffix, paper in candidates_by_suffix.items():
+        if paper['id'] not in claimed_ids and suffix in stem_low:
+            return paper, 'doi_filename'
+
+    # 5. Exact normalized title match
+    extracted_norms = [_normalize_title(t) for t in meta['titles'] if _normalize_title(t)]
+    for ext_norm in extracted_norms:
+        for paper, p_norm, _ in title_index:
+            if paper['id'] in claimed_ids:
+                continue
+            if ext_norm == p_norm:
+                return paper, 'title_exact'
+
+    # 6. High-confidence fuzzy / token title match
+    best_paper, best_score, best_reason = None, 0.0, ''
+    for ext_norm in extracted_norms:
+        ext_words = _title_words(ext_norm)
+        for paper, p_norm, p_words in title_index:
+            if paper['id'] in claimed_ids:
+                continue
+            if len(p_norm) >= 24 and (p_norm in ext_norm or (len(ext_norm) >= 24 and ext_norm in p_norm)):
+                score = 0.94
+                if score > best_score:
+                    best_paper, best_score, best_reason = paper, score, 'title_substring'
+                continue
+            ratio = difflib.SequenceMatcher(None, ext_norm, p_norm).ratio()
+            overlap = (len(ext_words & p_words) / max(1, len(p_words))) if len(p_words) >= 4 else 0.0
+            score = max(ratio, overlap if len(ext_words & p_words) >= 4 and len(ext_words) <= len(p_words) * 2 else 0.0)
+            if score >= 0.86 and score > best_score:
+                best_paper, best_score, best_reason = paper, score, 'title_fuzzy'
+    if best_paper:
+        return best_paper, best_reason
+
+    # 7. Exact normalized paper title present in decompressed page-1 text
+    page_norm = _normalize_title(meta.get('first_page_text', ''))
+    if page_norm:
+        for paper, p_norm, p_words in title_index:
+            if paper['id'] in claimed_ids:
+                continue
+            if len(p_norm) >= 28 and len(p_words) >= 4 and p_norm in page_norm:
+                return paper, 'title_page_text'
+
+    return None, ''
+
+
+def scan_and_attach_pdfs(pdf_store, papers):
+    """Scan pdf_store.dir for unlinked PDFs, extract title/DOI metadata, and attach matches to library records."""
+    pdf_store.dir.mkdir(parents=True, exist_ok=True)
+    existing_entries = pdf_store.list_entries()
+    linked_filenames = {e.get('filename') for e in existing_entries if e.get('filename')}
+    claimed_ids = {e.get('paper_id') for e in existing_entries if e.get('paper_id') is not None}
+
+    candidates_by_doi = {}
+    suffix_counts = {}
+    suffix_map = {}
+    candidates_by_pmcid = {}
+    candidates_by_pmid = {}
+    title_index = []
+
+    for paper in papers:
+        pid = paper.get('id')
+        if pid is None or pid in claimed_ids:
+            continue
+        d = doi(paper.get('doi'))
+        if d:
+            candidates_by_doi[d] = paper
+            if '/' in d:
+                suf = d.split('/', 1)[1].lower()
+                if len(suf) >= 8:
+                    suffix_counts[suf] = suffix_counts.get(suf, 0) + 1
+                    suffix_map[suf] = paper
+        pmc = str(paper.get('pmcid') or '').strip().upper()
+        if pmc:
+            candidates_by_pmcid[pmc] = paper
+        pmid = str(paper.get('pmid') or '').strip()
+        if pmid:
+            candidates_by_pmid[pmid] = paper
+        p_norm = _normalize_title(paper.get('title'))
+        if p_norm:
+            title_index.append((paper, p_norm, _title_words(p_norm)))
+
+    candidates_by_suffix = {s: p for s, p in suffix_map.items() if suffix_counts.get(s) == 1}
+
+    pdf_files = sorted(
+        p for p in pdf_store.dir.iterdir()
+        if p.is_file() and p.suffix.lower() == '.pdf' and not p.name.startswith('.')
+    )
+
+    already_linked = 0
+    matched_items = []
+    unmatched_items = []
+
+    for pdf_path in pdf_files:
+        if pdf_path.name in linked_filenames:
+            already_linked += 1
+            continue
+        try:
+            meta = extract_pdf_metadata(pdf_path)
+        except (ValueError, OSError) as exc:
+            unmatched_items.append({
+                'filename': pdf_path.name,
+                'extracted_title': '',
+                'extracted_doi': '',
+                'reason': str(exc),
+            })
+            continue
+        paper, reason = _match_pdf_to_paper(
+            meta,
+            candidates_by_doi,
+            candidates_by_suffix,
+            candidates_by_pmcid,
+            candidates_by_pmid,
+            title_index,
+            claimed_ids,
+        )
+        if paper:
+            saved = pdf_store.link_existing_pdf(
+                paper,
+                pdf_path,
+                source='auto_scan',
+                match_reason=reason,
+                extracted_title=meta['title'],
+            )
+            claimed_ids.add(paper['id'])
+            linked_filenames.add(pdf_path.name)
+            matched_items.append({
+                'filename': pdf_path.name,
+                'paper_id': paper['id'],
+                'paper_title': paper.get('title', ''),
+                'extracted_title': meta['title'],
+                'match_by': reason,
+                'bytes': saved['bytes'],
+            })
+        else:
+            unmatched_items.append({
+                'filename': pdf_path.name,
+                'extracted_title': meta['title'],
+                'extracted_doi': meta['dois'][0] if meta['dois'] else '',
+                'reason': 'No matching paper found in local library.',
+            })
+
+    return {
+        'pdf_dir': str(pdf_store.dir),
+        'scanned': len(pdf_files),
+        'already_linked': already_linked,
+        'matched': len(matched_items),
+        'unmatched': len(unmatched_items),
+        'matched_items': matched_items,
+        'unmatched_items': unmatched_items,
+    }
