@@ -513,7 +513,14 @@ class Sources:
                                                        "retmax": min(limit or 9999, 9999), "sort": "relevance" if sort == "relevance" else "pub_date",
                                                        "tool": "mechanosensor_literature"})
             result = search["esearchresult"]
-            if result.get("errorlist") or result.get("ERROR"):
+            if result.get("ERROR"):
+                raise APIError(f"PubMed rejected the query: {result['ERROR']}")
+            errlist = result.get("errorlist")
+            if isinstance(errlist, dict):
+                bad_fields = [str(f) for f in (errlist.get("fieldsnotfound") or []) if f]
+                if bad_fields:
+                    raise APIError(f"PubMed rejected unknown search field(s): {', '.join(bad_fields)}.")
+            elif errlist:
                 raise APIError("PubMed rejected the query; check its search syntax.")
             total, ids = int(result["count"]), result.get("idlist", [])
             yield {"raw": search, "records": [], "total": total,

@@ -50,7 +50,7 @@ def main():
             shutil.copy2(provenance, target)
             metric_artifacts.append(target)
         artifacts.extend(metric_artifacts)
-    asset_flags = []
+    asset_flags = ['--collect-data', 'certifi']
     sep = ';' if os.name == 'nt' else ':'
     for asset in ('dashboard.html', 'explorer.js', 'studio.html', 'studio.css', 'studio.js'):
         asset_flags.extend(['--add-data', f"{ROOT / 'literature' / asset}{sep}literature"])

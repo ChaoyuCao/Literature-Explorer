@@ -2,5 +2,6 @@
 build>=1,<2
 setuptools>=77
 wheel
+certifi>=2024.2.2
 pyinstaller>=6,<7
 twine>=6,<7

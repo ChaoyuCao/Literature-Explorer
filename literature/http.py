@@ -1,7 +1,9 @@
 """Small rate-limited public metadata HTTP client."""
 import json
 import hashlib
+import os
 import sqlite3
+import ssl
 import re
 import time
 from datetime import datetime, timezone
@@ -11,6 +13,47 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from . import __version__
+
+_SYSTEM_CA_FILES = (
+    '/etc/ssl/cert.pem',                    # macOS system root CAs
+    '/etc/ssl/certs/ca-certificates.crt',   # Debian / Ubuntu
+    '/etc/pki/tls/certs/ca-bundle.crt',     # RHEL / Fedora
+    '/etc/ssl/ca-bundle.pem',               # openSUSE
+)
+_CACHED_SSL_CONTEXT = None
+
+
+def ssl_context():
+    """Return a verified SSLContext that works reliably inside frozen macOS/Windows bundles."""
+    global _CACHED_SSL_CONTEXT
+    if _CACHED_SSL_CONTEXT is not None:
+        return _CACHED_SSL_CONTEXT
+    env_cafile = os.environ.get('SSL_CERT_FILE')
+    env_capath = os.environ.get('SSL_CERT_DIR')
+    if (env_cafile and Path(env_cafile).is_file()) or (env_capath and Path(env_capath).is_dir()):
+        _CACHED_SSL_CONTEXT = ssl.create_default_context(
+            cafile=env_cafile if env_cafile and Path(env_cafile).is_file() else None,
+            capath=env_capath if env_capath and Path(env_capath).is_dir() else None,
+        )
+        return _CACHED_SSL_CONTEXT
+    try:
+        import certifi
+        cafile = certifi.where()
+        if cafile and Path(cafile).is_file():
+            _CACHED_SSL_CONTEXT = ssl.create_default_context(cafile=cafile)
+            return _CACHED_SSL_CONTEXT
+    except Exception:
+        pass
+    defaults = ssl.get_default_verify_paths()
+    if (defaults.cafile and Path(defaults.cafile).is_file()) or (defaults.capath and Path(defaults.capath).is_dir()):
+        _CACHED_SSL_CONTEXT = ssl.create_default_context()
+        return _CACHED_SSL_CONTEXT
+    for candidate in _SYSTEM_CA_FILES:
+        if Path(candidate).is_file():
+            _CACHED_SSL_CONTEXT = ssl.create_default_context(cafile=candidate)
+            return _CACHED_SSL_CONTEXT
+    _CACHED_SSL_CONTEXT = ssl.create_default_context()
+    return _CACHED_SSL_CONTEXT
 
 
 class APIError(RuntimeError):
@@ -134,7 +177,7 @@ class HTTP:
             try:
                 request = Request(target, headers=req_headers)
                 self.stats['network_requests'] += 1
-                with urlopen(request, timeout=self.timeout) as response:
+                with urlopen(request, timeout=self.timeout, context=ssl_context()) as response:
                     body = response.read()
                     resp_headers = getattr(response, 'headers', {})
                     try:
@@ -168,9 +211,11 @@ class HTTP:
                 if self.progress:
                     self.progress(f'Retrying metadata request to {host} after HTTP {exc.code}.')
                 time.sleep(delay)
-            except (URLError, TimeoutError):
+            except (URLError, TimeoutError) as exc:
                 if attempt == self.retries:
-                    raise APIError(f"Connection failed or timed out at {host}") from None
+                    reason = str(getattr(exc, 'reason', exc) or '').strip()
+                    suffix = f": {reason[:180]}" if reason else ""
+                    raise APIError(f"Connection failed or timed out at {host}{suffix}") from None
                 self.stats['retries'] += 1
                 if self.progress:
                     self.progress(f'Retrying metadata connection to {host}.')

@@ -45,6 +45,7 @@ echo "==> Building standalone terminal CLI binary: literature"
   --distpath "$OUT_DIR" \
   --workpath "$WORK_DIR/pyinstaller-cli" \
   --specpath "$WORK_DIR" \
+  --collect-data certifi \
   --add-data "$ROOT/literature/dashboard.html:literature" \
   --add-data "$ROOT/literature/explorer.js:literature" \
   --add-data "$ROOT/literature/studio.html:literature" \
@@ -62,6 +63,7 @@ echo "==> Building macOS desktop app bundle: LiteratureExplorer.app"
   --distpath "$OUT_DIR" \
   --workpath "$WORK_DIR/pyinstaller-app" \
   --specpath "$WORK_DIR" \
+  --collect-data certifi \
   --add-data "$ROOT/literature/dashboard.html:literature" \
   --add-data "$ROOT/literature/explorer.js:literature" \
   --add-data "$ROOT/literature/studio.html:literature" \

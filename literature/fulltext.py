@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 from . import __version__
-from .http import APIError, https_url
+from .http import APIError, https_url, ssl_context
 from .sources import OPENALEX, doi
 
 UNPAYWALL = 'https://api.unpaywall.org/v2'
@@ -275,7 +275,7 @@ class FullTextFetcher:
         }
         req = Request(url, headers=req_headers)
         try:
-            with urlopen(req, timeout=self.timeout) as resp:
+            with urlopen(req, timeout=self.timeout, context=ssl_context()) as resp:
                 data = resp.read(50 * 1024 * 1024 + 1)
                 if len(data) > 50 * 1024 * 1024:
                     raise APIError('PDF exceeds 50 MB safety cap.')

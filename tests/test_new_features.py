@@ -198,6 +198,44 @@ class NewDatabaseConnectorTests(unittest.TestCase):
         finally:
             real_http.close()
 
+    def test_pubmed_empty_errorlist_and_ssl_context(self):
+        from literature.http import ssl_context
+        import ssl as _ssl
+        self.assertIsInstance(ssl_context(), _ssl.SSLContext)
+
+        # PubMed returns empty lists inside errorlist on valid multi-clause queries; must NOT reject.
+        esearch = {
+            'esearchresult': {
+                'count': '1',
+                'idlist': ['39991234'],
+                'errorlist': {'phrasesnotfound': [], 'fieldsnotfound': []},
+            }
+        }
+        efetch = (
+            b'<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>39991234</PMID>'
+            b'<Article><Journal><Title>Nature</Title><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue></Journal>'
+            b'<ArticleTitle>Piezo1 gating mechanics</ArticleTitle></Article></MedlineCitation></PubmedArticle></PubmedArticleSet>'
+        )
+        class PubMedFakeHTTP(FakeHTTP):
+            def get(self, url, params=None, headers=None):
+                return self.json(url, params)
+
+        fake = PubMedFakeHTTP([esearch, efetch])
+        res = Collector(self.store, Sources(fake)).search('pubmed', 'PIEZO1[tiab]', limit=5)
+        self.assertEqual(res['status'], 'complete')
+        self.assertEqual(res['retrieved_records'], 1)
+
+        # Non-empty fieldsnotfound IS a real syntax error and must raise APIError.
+        bad_esearch = {
+            'esearchresult': {
+                'count': '0',
+                'idlist': [],
+                'errorlist': {'phrasesnotfound': [], 'fieldsnotfound': ['badfield']},
+            }
+        }
+        with self.assertRaisesRegex(APIError, 'badfield'):
+            list(Sources(PubMedFakeHTTP([bad_esearch])).search_pubmed('PIEZO1[badfield]'))
+
 
 class EmbaseScopusImportAndConfigTests(unittest.TestCase):
     def test_embase_ris_and_csv_import(self):
